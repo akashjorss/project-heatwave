@@ -71,11 +71,21 @@ tracks cost/latency per run, and runs scored evaluations.
 | --- | --- |
 | Observed so far | Electricity demand, air temperature, and river temperature where measured |
 | Available for the next 24–48 hours | Weather forecasts issued by the forecast time and calendar features |
-| Predicted | Hourly electricity demand (MW) and river temperature (°C), with `q10 / q50 / q90` uncertainty bands |
+| Predicted | Hourly electricity demand (MW), EPEX SPOT price (€/MWh), and **upstream** river temperature (°C) & flow `Q` (m³/s), with `q10 / q50 / q90` uncertainty bands |
 | Reported events | Heat-related generation reductions from EDF notices, shown as published |
 | Prescribed action | Concrete operator move (e.g., Day-Ahead modulation, reserve activation, or ASN derogation prep) with `q90` vs `q50` trade-off, awaiting human sign-off |
 
-For the replay, use only measurements, forecasts, and notices available at the time. Compare Timestral with a naive baseline (demand and river temperature at the same hour one week earlier). Reported EDF generation notices are used as published; pairing Timestral's continuous river-temperature forecasts with known ASN thermal limits (e.g., `28.0 °C` downstream / `ΔT ≤ 1.25 °C`) flags upcoming thermal curtailment risk alongside peak demand without relying on sparse historical outage events alone.
+For the replay, use only measurements, forecasts, and notices available at the time. Compare Timestral with a naive baseline (demand and river temperature at the same hour one week earlier). Reported EDF generation notices are used as published; pairing Timestral's upstream river forecasts with our deterministic plant physics model computes the regulated downstream temperature (`T_down`) and upcoming thermal curtailment risk alongside peak demand without relying on sparse historical outage events alone.
+
+## Upstream-to-downstream physics & plant operations
+
+ASN limits (`edf_thermal_limits` in ClickHouse) regulate the **downstream** river temperature `T_down` and river heating `ΔT = T_down - T_up` — which depend directly on our own reactor power schedule `P(t)`. Rather than predicting `T_down` with a black-box model, **Timestral forecasts the uncontrolled upstream boundary conditions (`T_up`, flow `Q`, demand, EPEX SPOT)** and a **deterministic physics engine** (exposed as a tool to the agents) computes `T_down` quantile cones (`T_up,q90` paired with `Q_q10` for tail risk) for any candidate power schedule:
+
+- **Coupled thermal rejection:** distinguishes **closed-circuit cooling towers** (e.g., Golfech, Saint-Laurent, Dampierre — small `ΔT`, air-temp efficiency loss above `33 °C`) from **open-circuit plants** (e.g., Tricastin, Bugey, Saint-Alban — higher allowed `ΔT`, stronger flow sensitivity).
+- **French PWR (REP) constraints:** summer Carnot condenser-vacuum derating + 1.5% RTE frequency reserve (~94–96.5% ceiling), ~1h dispatch lag, asymmetric linear ramps (`-25%/h` load-following down vs. `+6.5%/h` IPG-constrained ramp-up), thermal rejection inertia (`τ_th ≈ 2h`), continuous modulation down to unit technical minimum (~20% Pn, below which `0%` shutdown triggers a Xenon-135 restart lockout), and maneuver sobriety (~24h cooldown to avoid boron/thermal-fatigue cycling).
+- **Market arbitrage (Day-Ahead vs. Intraday):** scheduling power reductions ahead of the J-1 Day-Ahead gate (≥ 12h notice) incurs `0 €` imbalance penalty, whereas unplanned Intraday curtailment (< 12h) triggers costly emergency buybacks during heatwave price spikes.
+
+See [docs/physics_and_operations.md](docs/physics_and_operations.md) for the full equations, calibration parameters, and ASN derogation mechanics.
 
 ## Multi-agent prescription & HITL
 
