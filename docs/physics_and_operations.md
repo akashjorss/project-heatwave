@@ -36,7 +36,8 @@ $$\Delta T(P_{\text{th}}, Q, T_{\text{air}}) = \frac{K_{\text{plant}} \cdot P_{\
 
 $$T_{\text{down}}(t) = T_{\text{up}}(t) + \Delta T\bigl(P_{\text{th}}(t),\, Q(t),\, T_{\text{air}}(t)\bigr)$$
 
-- **Golfech reference calibration (2 × 1,300 MW P'4):** $K_{\text{plant}} = 0.0318$, $Q_{\min} = 35\text{ m}^3/\text{s}$, summer limits $T_{\text{down}} \le 28.0\,^\circ\text{C}$, $\Delta T \le 1.25\,^\circ\text{C}$, low-flow vigilance $Q < 85\text{ m}^3/\text{s}$.
+- **Golfech reference calibration (2 × 1,310 MW P'4):** $K_{\text{plant}} = 0.0318$, $Q_{\min} = 35\text{ m}^3/\text{s}$, summer limits (Jun 1–Sep 30, *Arrêté du 18 septembre 2006*) $T_{\text{down}} < 28.0\,^\circ\text{C}$, $\Delta T < 1.25\,^\circ\text{C}$ (24h daily mean `moyen`; Oct 1–May 31: $\Delta T < 2.0\,^\circ\text{C}$; `CCE` exceptional regime: $T_{\text{down}} \le 30.0\,^\circ\text{C}$, $\Delta T \le 1.25\,^\circ\text{C}$), low-flow vigilance $Q < 85\text{ m}^3/\text{s}$.
+- **Loire plants (Saint-Laurent, Belleville, Dampierre, Chinon):** Regulated on 24h daily-mean heating $\Delta T \le 1.0\,^\circ\text{C}$ (`< 1.5 °C` only if $T_{\text{up}} < 15\,^\circ\text{C}$ and $Q < 100\text{ m}^3/\text{s}$) with **no absolute $T_{\text{down}}$ legal cap** (see [docs/regulatory_rules_and_decisions.md](regulatory_rules_and_decisions.md) for all 51 official rules and ADRs D1–D3).
 - **Tail-risk evaluation (conservative quantile coupling):** To evaluate worst-case ASN compliance risk, the physics engine pairs **high upstream temperature ($T_{\text{up, q90}}$)** with **low river flow ($Q_{\text{q10}}$)**, while comparing against the median trajectory ($T_{\text{up, q50}}$, $Q_{\text{q50}}$).
 
 ---
