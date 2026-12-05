@@ -867,13 +867,14 @@
   }
 
   // Real strictly causal Backtest Results measured on ClickHouse Cloud data (Timestral-28M & 123M, 17 origins x 24h = 408 pts/series)
+  // Best naive baseline per domain: H-24 (J-1) for rivers (thermal inertia), J-7 (H-168) for demand & EPEX (weekly cycle)
   const BACKTEST_DATA = {
     summary: [
-      { target: "T_amont Garonne (2022)", model: "Timestral-28M", mae: "0.48 °C", baselineMae: "1.56 °C", improv: "+69.2%", cov: "81.9%", lat: "83 ms" },
-      { target: "T_amont Loire (2026)", model: "Timestral-28M", mae: "0.39 °C", baselineMae: "1.96 °C", improv: "+80.3%", cov: "80.9%", lat: "84 ms" },
-      { target: "T_amont Rhône (2025)", model: "Timestral-28M", mae: "0.28 °C", baselineMae: "0.93 °C", improv: "+69.6%", cov: "81.4%", lat: "84 ms" },
-      { target: "Demande FR RTE (2022)", model: "Timestral-123M", mae: "1 153 MW", baselineMae: "1 753 MW", improv: "+34.2%", cov: "80.6%", lat: "214 ms" },
-      { target: "EPEX SPOT FR (2022)", model: "Timestral-28M", mae: "52.6 €", baselineMae: "68.9 €", improv: "+23.7%", cov: "79.2%", lat: "85 ms" },
+      { target: "T_amont Garonne (2022)", model: "Timestral-209M", mae: "0.43 °C", baselineMae: "0.60 °C (J-1)", improv: "-28.4%", cov: "85.5%", lat: "278 ms" },
+      { target: "T_amont Loire (2026)", model: "Timestral-209M", mae: "0.35 °C", baselineMae: "0.63 °C (J-1)", improv: "-44.9%", cov: "81.4%", lat: "272 ms" },
+      { target: "T_amont Rhône (2025)", model: "Timestral-209M", mae: "0.29 °C", baselineMae: "0.42 °C (J-1)", improv: "-32.7%", cov: "81.9%", lat: "277 ms" },
+      { target: "Demande FR RTE (2022)", model: "Timestral-209M", mae: "1 090 MW", baselineMae: "1 753 MW (J-7)", improv: "-37.8%", cov: "80.4%", lat: "259 ms" },
+      { target: "EPEX SPOT FR (2022)", model: "Timestral-209M", mae: "53.7 €", baselineMae: "68.9 € (J-7)", improv: "-22.1%", cov: "79.7%", lat: "279 ms" },
     ],
     worstMiss: {
       title: "Pires erreurs réelles mesurées sur ClickHouse (Audit Honnête)",
