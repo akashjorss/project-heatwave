@@ -28,7 +28,7 @@ The backfill end date is exclusive. Use `--weather previous` for older periods t
 
 The `source_records` table keeps each source payload, its URL, and its observation and issue times when available. Use `FINAL` when you need repeat imports deduplicated before background merges finish. Open-Meteo archived issue times are model initialization times. Chronos tables preserve the original arrays, with one row per time series.
 
-The full EDF REMIT and national and regional RTE archives use their own tables. The SQL in [`scripts/import_archives.sql`](scripts/import_archives.sql) loads each complete public export from the SQL console with an account that can read external URLs.
+The full EDF REMIT and national and regional RTE archives use their own tables. Run [`scripts/import_archives.sql`](scripts/import_archives.sql) using an account that can read external URLs. Use a SQL client with a long query timeout for the full regional export.
 
 ## System overview
 
