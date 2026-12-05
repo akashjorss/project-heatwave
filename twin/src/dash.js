@@ -1,0 +1,463 @@
+// Heatwave control room: France map, KPIs, prescription card with its decision bar, timeline.
+// The replay clock lives in the twin module (window.__twin.cur.i, hours since the first sample).
+const $ = (id) => document.getElementById(id);
+const DATA = window.__TWIN_DATA__ || null;
+async function getJSON(name, url) {
+  if (DATA) return DATA[name] || null;
+  try { const r = await fetch(url, { cache: 'no-store' }); return r.ok ? await r.json() : null; } catch (e) { return null; }
+}
+
+// tokens, in step with style.css (dark glass over a full-screen scene)
+const T = { ink: '#e9eef4', t2: 'rgba(233,238,244,.68)', t3: 'rgba(233,238,244,.42)', hair: 'rgba(233,238,244,.09)', border: 'rgba(233,238,244,.2)', surface: '#0d1219', accent: '#6cb2ff',
+  measured: '#e9eef4', forecast: '#7db4ff', simulated: '#f0b85a', river: '#3f7fb5' };
+const RISK = { normal: '#5f7186', watch: '#e6b84a', warning: '#ee8a3a', critical: '#f2584c' };
+const RISK_WORD = { normal: 'Normal', watch: 'Watch', warning: 'Warning', critical: 'Critical' };
+const RANK = { normal: 0, watch: 1, warning: 2, critical: 3 };
+const C_LAND = [30, 38, 48], C_SUR = [36, 118, 132], C_DEF = [168, 88, 52], C_SEQ = [74, 118, 196];
+const mixc = (a, b, t) => { t = Math.max(0, Math.min(1, t)); return `rgb(${(a[0] + (b[0] - a[0]) * t) | 0},${(a[1] + (b[1] - a[1]) * t) | 0},${(a[2] + (b[2] - a[2]) * t) | 0})`; };
+const FONT = '-apple-system, "SF Pro Text", "Helvetica Neue", sans-serif';
+
+const D = { france: null, nat: null, fc: null, adv: null, wx: null };
+const S = { metric: 'balance', sel: null, hover: null, view: 'map', key: null, decisions: {}, bar: 'idle', choice: {}, open: {}, lastCycle: null, autoPaused: null };
+try { S.decisions = JSON.parse(localStorage.getItem('hw_decisions') || '{}'); } catch (e) { S.decisions = {}; }
+const save = () => { try { localStorage.setItem('hw_decisions', JSON.stringify(S.decisions)); } catch (e) { /* private mode */ } };
+const tw = () => window.__twin;
+const lerp = (arr, x) => { if (!arr) return null; const i = Math.max(0, Math.min(arr.length - 1.001, x)), a = Math.floor(i), b = Math.min(arr.length - 1, a + 1), f = i - a; const va = arr[a], vb = arr[b]; return va == null ? vb : vb == null ? va : va * (1 - f) + vb * f; };
+const fmt = (v, d = 0) => (v == null || isNaN(v) ? '--' : Number(v).toLocaleString('en-GB', { maximumFractionDigits: d, minimumFractionDigits: d }));
+const gw = (mw) => (mw == null || isNaN(mw) ? '--' : (mw / 1000).toFixed(1));
+const T0 = () => Date.parse(tw().replay.t[0]);
+const dateAt = (i) => new Date(T0() + i * 3600e3);
+const when = (d) => d.toLocaleString('en-GB', { timeZone: 'Europe/Paris', weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const esc = (s) => String(s ?? '').replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[^a-z]/g, '').replace(/^cnpe/, '').replace(/^st(?=[a-z])/, 'saint');
+const same = (key, p) => { const k = norm(key); return !!k && (k === norm(p.key) || k === norm(p.name) || norm(p.name).startsWith(k) || k.startsWith(norm(p.name))); };
+const hasTwin = (p) => !!p && /laurent/i.test(p.name || p.key || '');
+const isKeep = (a) => /KEEP|NO_ACTION|MAINTAIN|MONITOR|HOLD/i.test(a.action || '') || (a.recommended_power_pct != null && a.recommended_power_pct >= 100);
+
+// ------------------------------------------------------------------ data
+async function loadAll() {
+  if (!D.france) D.france = await getJSON('france', '../assets/france.json');
+  if (!D.nat) { D.nat = await getJSON('national', '../data/national.json'); if (D.nat) prepNational(); }
+  const fc = await getJSON('forecasts', '../data/forecasts.json'); if (fc && fc.cycles) D.fc = fc;
+  if (!D.wx) D.wx = await getJSON('weather', '../data/weather.json');
+  const adv = await getJSON('advisories', '../data/advisories.json'); if (adv && adv.cycles && (!D.adv || adv.cycles.length !== D.adv.cycles.length)) { D.adv = adv; S.key = null; S.auKey = null; }
+  layout();
+}
+function prepNational() {
+  const n = D.nat;
+  n.installed = n.plants.reduce((s, p) => s + p.installed_mw, 0);
+  n.avail = n.t.map((_, i) => n.plants.reduce((s, p) => s + (p.avail_mw[i] ?? p.installed_mw), 0));
+}
+const cycleAt = (pack, i) => { if (!pack) return null; let best = null; for (const c of pack.cycles) if (c.t_idx <= i && (!best || c.t_idx > best.t_idx)) best = c; return best; };
+const idOf = (c) => (c.prescription && c.prescription.decision_id) || c.as_of_utc;
+function plantRisk(p, c) {
+  if (!c) return 'normal';
+  const rep = (c.plant_reports || []).find((r) => same(r.plant_key || r.plant_name, p)), act = ((c.prescription || {}).plant_actions || []).find((a) => same(a.plant_key, p));
+  let lvl = 'normal'; const m = rep ? String(rep.risk_level || rep.mode || '').toUpperCase() : '';
+  if (/CRIT/.test(m)) lvl = 'critical'; else if (/WARN|ALERT|ENVIRON/.test(m)) lvl = 'warning'; else if (/WATCH|VIGIL/.test(m)) lvl = 'watch';
+  if (act && !isKeep(act) && lvl === 'normal') lvl = 'watch';
+  if (act && isKeep(act) && lvl === 'watch') lvl = 'normal'; // a site that simply keeps its plan is not highlighted
+  return lvl;
+}
+
+// ------------------------------------------------------------------ map
+const map = $('map'), mc = map.getContext('2d');
+let MW = 0, MH = 0, proj = null, regionPaths = [], riverPaths = [], centroids = {};
+function layout() {
+  const dpr = Math.min(devicePixelRatio, 2); MW = map.clientWidth || 760; MH = map.clientHeight || 696;
+  map.width = MW * dpr; map.height = MH * dpr; mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!D.france || !MW) return;
+  const cs = getComputedStyle(document.documentElement), num = (k, d) => parseFloat(cs.getPropertyValue(k)) || d;
+  const L = num('--left', 318), R = num('--right', 398), padT = num('--top', 70) + 6, padB = num('--bottom', 190) + 10;
+  const kx = Math.cos(46.5 * Math.PI / 180), lon0 = -5.2, lon1 = 9.7, lat0 = 41.3, lat1 = 51.15, aw = MW - L - R, ah = MH - padT - padB;
+  const sc = Math.min(aw / ((lon1 - lon0) * kx), ah / (lat1 - lat0)) * 0.98;
+  const ox = L + (aw - (lon1 - lon0) * kx * sc) / 2, oy = padT + (ah - (lat1 - lat0) * sc) / 2;
+  proj = (lon, lat) => [ox + (lon - lon0) * kx * sc, oy + (lat1 - lat) * sc];
+  regionPaths = D.france.regions.map((r) => {
+    const p = new Path2D(); let bestA = 0, cx = 0, cy = 0;
+    for (const poly of r.polygons) {
+      let a = 0, px = 0, py = 0;
+      poly.forEach((q, k) => { const [x, y] = proj(q[0], q[1]); k ? p.lineTo(x, y) : p.moveTo(x, y); px += x; py += y; const q2 = poly[(k + 1) % poly.length], [x2, y2] = proj(q2[0], q2[1]); a += x * y2 - x2 * y; });
+      p.closePath(); a = Math.abs(a); if (a > bestA) { bestA = a; cx = px / poly.length; cy = py / poly.length; }
+    }
+    centroids[String(r.code)] = [cx, cy];
+    return { code: String(r.code), name: r.name, path: p };
+  });
+  riverPaths = (D.france.rivers || []).map((r) => {
+    const p = new Path2D(); let longest = [];
+    for (const ln of r.lines) { ln.forEach((q, k) => { const [x, y] = proj(q[0], q[1]); k ? p.lineTo(x, y) : p.moveTo(x, y); }); if (ln.length > longest.length) longest = ln; }
+    return { name: r.name, path: p, longest };
+  });
+  if (D.nat) for (const p of D.nat.plants) { const [x, y] = proj(p.lon, p.lat); p._x = x; p._y = y; p._r = p.installed_mw < 3000 ? 8 : p.installed_mw < 4500 ? 10.5 : 13; }
+  for (const r of riverPaths) {
+    r.mid = null; if (!r.longest.length) continue;
+    for (const f of [0.45, 0.3, 0.62, 0.2, 0.75]) { const m = proj(...r.longest[Math.floor(r.longest.length * f)]); if (!D.nat || !D.nat.plants.some((p) => Math.hypot(p._x - m[0], p._y - (m[1] - 9)) < 46)) { r.mid = m; break; } }
+  }
+}
+addEventListener('resize', () => { layout(); });
+
+function regionValue(code, i) {
+  const r = D.nat && D.nat.regions[code]; if (!r) return null;
+  const dem = lerp(r.demand_mw, i), prod = lerp(r.production_mw, i), nuc = lerp(r.nuclear_mw, i);
+  return { dem, prod, nuc, bal: prod != null && dem != null ? prod - dem : null };
+}
+function regionColor(v) {
+  if (!v) return mixc(C_LAND, C_LAND, 0);
+  if (S.metric === 'balance') return v.bal == null ? mixc(C_LAND, C_LAND, 0) : v.bal >= 0 ? mixc(C_LAND, C_SUR, v.bal / 6000) : mixc(C_LAND, C_DEF, -v.bal / 6000);
+  return mixc(C_LAND, C_SEQ, ((S.metric === 'demand' ? v.dem : v.nuc) || 0) / 9000);
+}
+
+// transfers: dotted particles on at most five arcs from surplus to deficit regions (simulated from the regional balance)
+let flows = [], flowStamp = -1;
+function computeFlows(i) {
+  const sur = [], def = [];
+  for (const r of regionPaths) { const v = regionValue(r.code, i); if (!v || v.bal == null || !centroids[r.code]) continue; if (v.bal > 300) sur.push({ code: r.code, mw: v.bal }); else if (v.bal < -300) def.push({ code: r.code, mw: -v.bal }); }
+  const all = [];
+  for (const d of def.sort((a, b) => b.mw - a.mw)) {
+    let need = d.mw; const [dx, dy] = centroids[d.code];
+    const near = sur.filter((s) => s.mw > 100).sort((a, b) => Math.hypot(centroids[a.code][0] - dx, centroids[a.code][1] - dy) - Math.hypot(centroids[b.code][0] - dx, centroids[b.code][1] - dy));
+    for (const s of near.slice(0, 2)) { const m = Math.min(need, s.mw); if (m < 200) continue; all.push({ a: centroids[s.code], b: [dx, dy], mw: m, id: s.code + '>' + d.code }); s.mw -= m; need -= m; if (need < 200) break; }
+  }
+  flows = all.sort((a, b) => b.mw - a.mw).slice(0, 5);
+  for (const f of flows) f.len = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) * 1.06;
+  const tot = flows.reduce((s, f) => s + f.mw, 0) || 1; let acc = 0; for (const f of flows) { acc += f.mw / tot; f.cum = acc; }
+}
+function flowPoint(f, t) {
+  const [ax, ay] = f.a, [bx, by] = f.b, mx = (ax + bx) / 2 - (by - ay) * 0.16, my = (ay + by) / 2 + (bx - ax) * 0.16, u = 1 - t;
+  return [u * u * ax + 2 * u * t * mx + t * t * bx, u * u * ay + 2 * u * t * my + t * t * by];
+}
+function label(x, y, txt, opt = {}) {
+  mc.font = `${opt.w || 500} 12px ${FONT}`; const w = mc.measureText(txt).width;
+  const bx = opt.left ? x - w - 12 : x, by = y - 9;
+  mc.fillStyle = 'rgba(9,13,18,.86)'; mc.beginPath(); mc.roundRect(bx, by, w + 10, 18, 5); mc.fill(); mc.strokeStyle = opt.stroke || 'rgba(233,238,244,.18)'; mc.lineWidth = 1; mc.stroke();
+  mc.fillStyle = opt.color || T.ink; mc.textAlign = 'left'; mc.textBaseline = 'middle'; mc.fillText(txt, bx + 5, y + 0.5);
+}
+function drawMap(i) {
+  mc.clearRect(0, 0, MW, MH);
+  if (!proj) return;
+  for (const r of regionPaths) { mc.fillStyle = regionColor(regionValue(r.code, i)); mc.fill(r.path); }
+  mc.lineJoin = 'round'; for (const r of regionPaths) { mc.strokeStyle = 'rgba(11,15,20,.9)'; mc.lineWidth = 1.5; mc.stroke(r.path); }
+  mc.lineCap = 'round'; for (const r of riverPaths) { mc.strokeStyle = 'rgba(96,160,214,.7)'; mc.lineWidth = 1.6; mc.stroke(r.path); }
+  mc.lineCap = 'butt';
+  mc.font = `italic 500 11.5px ${FONT}`; mc.textAlign = 'center'; mc.textBaseline = 'middle';
+  for (const r of riverPaths) { if (!r.mid) continue; mc.strokeStyle = 'rgba(11,15,20,.8)'; mc.lineWidth = 3; mc.strokeText(r.name, r.mid[0], r.mid[1] - 9); mc.fillStyle = 'rgba(150,196,236,.9)'; mc.fillText(r.name, r.mid[0], r.mid[1] - 9); }
+  // net transfers between regions: static arcs, width by MW (simulated from the regional balance)
+  if (S.metric === 'balance' && D.nat) {
+    if (Math.floor(i * 2) !== flowStamp) { flowStamp = Math.floor(i * 2); computeFlows(i); }
+    for (const f of flows) {
+      mc.strokeStyle = 'rgba(240,184,90,.55)'; mc.lineWidth = Math.max(1.2, Math.min(5, f.mw / 1100)); mc.beginPath();
+      for (let k = 0; k <= 20; k++) { const [x, y] = flowPoint(f, 0.1 + 0.78 * k / 20); k ? mc.lineTo(x, y) : mc.moveTo(x, y); } mc.stroke();
+      const [x1, y1] = flowPoint(f, 0.86), [x2, y2] = flowPoint(f, 0.9), an = Math.atan2(y2 - y1, x2 - x1), hs = 6 + mc.lineWidth;
+      mc.fillStyle = 'rgba(240,184,90,.85)'; mc.beginPath(); mc.moveTo(x2 + Math.cos(an) * hs, y2 + Math.sin(an) * hs); mc.lineTo(x2 + Math.cos(an + 2.5) * hs, y2 + Math.sin(an + 2.5) * hs); mc.lineTo(x2 + Math.cos(an - 2.5) * hs, y2 + Math.sin(an - 2.5) * hs); mc.closePath(); mc.fill();
+    }
+  }
+  if (!D.nat) return;
+  const cyc = cycleAt(D.adv, i), labels = [];
+  for (const p of D.nat.plants) {
+    const av = lerp(p.avail_mw, i) ?? p.installed_mw, f = Math.max(0, Math.min(1, av / p.installed_mw)), x = p._x, y = p._y, r = p._r, risk = plantRisk(p, cyc), sel = S.sel === p.key, hov = S.hover === p.key;
+    if (RANK[risk] >= 1) { mc.fillStyle = RISK[risk]; mc.globalAlpha = 0.28; mc.beginPath(); mc.arc(x, y, r + 8, 0, 7); mc.fill(); mc.globalAlpha = 1; mc.strokeStyle = RISK[risk]; mc.lineWidth = 1.5; mc.beginPath(); mc.arc(x, y, r + 8, 0, 7); mc.stroke(); }
+    mc.fillStyle = '#0b0f14'; mc.beginPath(); mc.arc(x, y, r + 2.5, 0, 7); mc.fill();
+    mc.strokeStyle = 'rgba(233,238,244,.22)'; mc.lineWidth = 3.2; mc.beginPath(); mc.arc(x, y, r, 0, 7); mc.stroke();
+    if (f > 0.005) { mc.strokeStyle = '#f2f5f8'; mc.lineWidth = 3.2; mc.beginPath(); mc.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * f); mc.stroke(); }
+    mc.fillStyle = RANK[risk] >= 1 ? RISK[risk] : 'rgba(233,238,244,.75)'; mc.beginPath(); mc.arc(x, y, 2.4, 0, 7); mc.fill();
+    if (sel || hov) { mc.strokeStyle = T.accent; mc.lineWidth = 2; mc.beginPath(); mc.arc(x, y, r + (RANK[risk] >= 1 ? 11 : 6), 0, 7); mc.stroke(); }
+    if (RANK[risk] >= 1 || sel || hov) labels.push({ p, risk, x, y, r });
+  }
+  for (const l of labels) label(l.x + l.r + (RANK[l.risk] >= 1 ? 12 : 7), l.y, l.p.name, { w: 600, left: l.x > MW * 0.62 });
+}
+function plantAt(ev) {
+  if (!D.nat || S.view !== 'map') return null; let best = null, bd = 1e9;
+  for (const p of D.nat.plants) { const d = Math.hypot(ev.offsetX - p._x, ev.offsetY - p._y); if (d < p._r + 8 && d < bd) { bd = d; best = p; } }
+  return best;
+}
+map.addEventListener('mousemove', (ev) => {
+  const p = plantAt(ev); S.hover = p ? p.key : null; map.style.cursor = p ? 'pointer' : 'default';
+  const tip = $('tip');
+  if (!p) {
+    const dpr = Math.min(devicePixelRatio, 2), rg = S.view === 'map' ? regionPaths.find((r) => mc.isPointInPath(r.path, ev.offsetX * dpr, ev.offsetY * dpr)) : null, v = rg && regionValue(rg.code, tw().cur.i);
+    if (!v) { tip.classList.add('hidden'); return; }
+    tip.innerHTML = `<b>${esc(rg.name)}</b><span>measured, RTE éCO2mix</span>
+      <div class="row"><label>Demand</label><em>${gw(v.dem)} GW</em></div><div class="row"><label>Production</label><em>${gw(v.prod)} GW</em></div>
+      <div class="row"><label>of which nuclear</label><em>${gw(v.nuc)} GW</em></div><div class="row"><label>Balance</label><em>${v.bal > 0 ? '+' : ''}${gw(v.bal)} GW</em></div>`;
+    tip.classList.remove('hidden'); tip.style.left = Math.min(innerWidth - 250, ev.clientX + 16) + 'px'; tip.style.top = Math.min(innerHeight - 170, ev.clientY + 14) + 'px'; return;
+  }
+  const i = tw().cur.i, av = lerp(p.avail_mw, i), rt = p.river_temp && p.river_temp.c ? lerp(p.river_temp.c, i) : null;
+  const act = (p.notices || []).filter((n) => Date.parse(n.start) <= +dateAt(i) && Date.parse(n.end) > +dateAt(i));
+  tip.innerHTML = `<b>${esc(p.name)}</b><span>${esc(String(p.river || '').split('/')[0].trim())}${p.cooling ? ', ' + p.cooling + ' cooling' : ''}</span>
+    <div class="row"><label>Available</label><em>${fmt(av)} of ${fmt(p.installed_mw)} MW</em></div>
+    <div class="row"><label>Reactors</label><em>${p.units.length}</em></div>
+    ${rt != null ? `<div class="row"><label>${p.river_temp.kind === 'main_river' ? 'River' : 'Nearby tributary'}, measured</label><em>${rt.toFixed(1)} °C</em></div>` : ''}
+    ${act.length ? `<div class="row"><label>Active EDF notices</label><em>${act.length}</em></div>` : ''}
+    <i>${hasTwin(p) ? 'Click to open the 3D twin' : 'Click to select'}</i>`;
+  tip.classList.remove('hidden'); tip.style.left = Math.min(innerWidth - 250, ev.clientX + 16) + 'px'; tip.style.top = Math.min(innerHeight - 170, ev.clientY + 14) + 'px';
+});
+map.addEventListener('mouseleave', () => { S.hover = null; $('tip').classList.add('hidden'); });
+map.addEventListener('click', (ev) => { const p = plantAt(ev); if (p) selectPlant(p.key); });
+
+function selectPlant(key) {
+  S.sel = key; const p = D.nat && D.nat.plants.find((q) => q.key === key);
+  if (p && hasTwin(p)) setView('twin'); renderFleet(true); S.key = null; S.auKey = null;
+}
+function setView(v) {
+  S.view = v; document.body.classList.toggle('view-map', v === 'map'); document.body.classList.toggle('view-twin', v === 'twin');
+  if (tw()) { tw().cur.view = v; if (tw().onView) tw().onView(v); }
+  $('crumbFrance').classList.toggle('on', v === 'map'); $('crumbSep').classList.toggle('hidden', v === 'map'); $('crumbPlant').classList.toggle('hidden', v === 'map');
+  $('crumbPlant').classList.toggle('on', v === 'twin'); $('tip').classList.add('hidden'); S.key = null; if ($('copilot') && !$('copilot').classList.contains('hidden')) renderCopilot();
+  if (v === 'map') requestAnimationFrame(layout);
+}
+
+// ------------------------------------------------------------------ fleet list, KPIs
+let fleetStamp = '';
+function renderFleet(force) {
+  if (!D.nat) return; const i = tw().cur.i, cyc = cycleAt(D.adv, i), stamp = Math.floor(i) + (cyc ? cyc.as_of_utc : '') + S.sel;
+  if (!force && stamp === fleetStamp) return; fleetStamp = stamp;
+  const rows = D.nat.plants.map((p) => { const av = lerp(p.avail_mw, i) ?? p.installed_mw; return { p, av, risk: plantRisk(p, cyc) }; })
+    .sort((a, b) => RANK[b.risk] - RANK[a.risk] || (b.p.installed_mw - b.av) - (a.p.installed_mw - a.av));
+  $('plantList').innerHTML = rows.map(({ p, av, risk }) => `<div class="prow${S.sel === p.key ? ' sel' : ''}" data-k="${p.key}">
+    <span class="rdot" style="${RANK[risk] >= 1 ? `background:${RISK[risk]}` : 'background:rgba(233,238,244,.14)'}"></span>
+    <span class="pn">${esc(p.name)}</span>
+    <span class="pbar"><i style="width:${Math.round(av / p.installed_mw * 100)}%"></i></span>
+    <span class="pv"><b>${fmt(av)}</b> / ${fmt(p.installed_mw)}</span></div>`).join('');
+  for (const el of $('plantList').children) el.onclick = () => selectPlant(el.dataset.k);
+  const sp = D.nat.plants.find((q) => q.key === S.sel), box = $('plantDetail');
+  if (!box) return;
+  if (!sp || hasTwin(sp)) { box.classList.add('hidden'); return; }
+  const now = +dateAt(i), act = (sp.notices || []).filter((n) => Date.parse(n.start) <= now && Date.parse(n.end) > now), rt = sp.river_temp && sp.river_temp.c ? lerp(sp.river_temp.c, i) : null;
+  box.classList.remove('hidden');
+  box.innerHTML = `<div class="pdh"><b>${esc(sp.name)}</b><a id="pdClose">Close</a></div><div class="pds">${esc(String(sp.river || '').split('/')[0].trim())}${sp.cooling ? ', ' + sp.cooling + ' cooling' : ''}</div>
+    ${sp.units.map((u) => { const a = lerp((sp.unit_avail_mw || {})[u.name], i) ?? u.mw; return `<div class="unit"><b style="width:auto;min-width:74px;font-weight:500;font-size:12px">${esc(u.name.replace(/^.*?(\d+)$/, 'Unit $1'))}</b><div class="bar"><div style="width:${Math.round(a / u.mw * 100)}%"></div></div><span>${fmt(a)} MW</span></div>`; }).join('')}
+    ${rt != null ? `<div class="pdr"><span>${sp.river_temp.kind === 'main_river' ? 'River' : 'Nearby tributary'} <i class="b m">measured</i></span><b>${rt.toFixed(1)} °C</b></div>` : ''}
+    ${act.slice(0, 3).map((n) => `<div class="pdn">${esc(n.unit || '')}: ${esc(n.cause || n.type || 'notice')}, ${fmt(n.available_mw)} MW until ${new Date(n.end).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</div>`).join('')}
+    ${(() => { const a = actionsOf(cyc).find((x) => same(x.plant_key, sp)); return a ? `<div class="pdr"><span>Agent recommendation</span></div><div class="pdn" style="margin-top:2px;color:var(--text-1)">${esc(actLine(a))}</div>` : ''; })()}
+    <div class="pdn mute">No 3D twin for this plant in the demo.</div>`;
+  $('pdClose').onclick = () => { S.sel = null; renderFleet(true); };
+}
+function renderKPIs(i) {
+  const n = D.nat; if (!n) return;
+  $('kDemand').textContent = gw(lerp(n.national.demand_mw, i)); $('kNuc').textContent = gw(lerp(n.avail, i)); $('kNucOf').textContent = `/ ${gw(n.installed)} GW`;
+  $('kPrice').textContent = fmt(lerp(n.national.price_eur_mwh, i), 0);
+}
+
+// ------------------------------------------------------------------ agent output, grouped by site
+const ACTION = { FOLLOW_PUBLISHED_ENVIRONMENTAL_REDUCTION: 'Follow the published environmental reduction', MAINTAIN_CURRENT_PLAN: 'Keep the current plan', SCHEDULE_DAY_AHEAD_MODULATION: 'Schedule a day-ahead reduction',
+  KEEP_RUNNING: 'Keep running', MAINTAIN: 'Keep running', NO_ACTION: 'No action', MONITOR: 'Keep running and monitor', INTRADAY_CURTAILMENT: 'Reduce now', IMMEDIATE_INTRADAY_CUT: 'Reduce now',
+  PREPARE_ASN_DEROGATION: 'Prepare an ASN derogation', REQUEST_ASN_DEROGATION: 'Request an ASN derogation', RAMP_UP: 'Raise output', HOLD: 'Hold the current plan' };
+const actWords = (a) => ACTION[String(a || '').toUpperCase()] || String(a || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
+const plantOf = (k) => (D.nat && D.nat.plants.find((q) => same(k, q))) || null;
+const plantName = (k) => { const p = plantOf(k); return p ? p.name : String(k || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()); };
+const isPublished = (a) => /PUBLISHED|FOLLOW/i.test(a.action || '');
+const actionsOf = (c) => ((c && c.prescription && c.prescription.plant_actions) || []);
+const siteAction = (c, re) => actionsOf(c).find((a) => re.test(a.plant_key || '')) || null;
+const needsApproval = (c) => actionsOf(c).some((a) => !isKeep(a) && !isPublished(a));
+const actLine = (a) => `${actWords(a.action)}${!isKeep(a) && a.recommended_power_pct != null ? ', ' + fmt(a.recommended_power_pct) + '% of full output' : ''}`;
+const fold = (id, title, summary, body, cls = '') => `<div class="fold ${cls}${S.open[id] ? ' open' : ''}" data-f="${id}"><div class="foldh"><b>${title}</b><span>${summary}</span></div><div class="foldb">${body}</div></div>`;
+function wireFolds(root) { for (const el of root.querySelectorAll('.foldh')) el.onclick = () => { const id = el.parentNode.dataset.f; S.open[id] = !S.open[id]; S.key = null; S.auKey = null; }; }
+
+function renderSite(i) {
+  const c = cycleAt(D.adv, i), rp = tw().replay, now = +dateAt(i), key = [c && c.as_of_utc, Math.floor(i), JSON.stringify(S.open)].join('|');
+  if (key === S.key) return; S.key = key;
+  const box = $('siteSections'); if (!box) return;
+  const a = c && siteAction(c, /laurent/i), rep = c && (c.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || '')), crit = (c && c.critic) || {}, warns = crit.warnings || [];
+  const latest = {}; for (const n of rp.notices || []) { if (Date.parse(n.published) > now) continue; const k = n.raw_id || n.start + n.unit; if (!latest[k] || (n.version || 0) > (latest[k].version || 0)) latest[k] = n; }
+  const notices = Object.values(latest).filter((n) => !/annul/i.test(n.status || '') && Date.parse(n.end) > now && Date.parse(n.start) < now + 72 * 3600e3 && n.available_mw < 900).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
+  const dt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  box.innerHTML =
+    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
+    fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant. The red line on the temperature chart is the highest downstream temperature allowed: estimated upstream temperature plus 1.0 °C.</p>') +
+    fold('s3', 'EDF notices', notices.length ? notices.length + ' in the next 72 h' : 'none in the next 72 h', notices.length ? '<ul>' + notices.map((n) => `<li><em>${esc(n.unit)}</em> at ${fmt(n.available_mw)} MW, ${dt(n.start)} to ${dt(n.end)}${n.cause ? ' (' + esc(n.cause) + ')' : ''}</li>`).join('') + '</ul>' : '<p>Both reactors are declared fully available.</p>') +
+    fold('s4', 'Checks', warns.length ? warns.length + ' warning' + (warns.length > 1 ? 's' : '') : 'no warnings', warns.length ? '<ul>' + warns.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>' : '<p>No warnings.</p>') +
+    fold('s5', 'Audit trail', c && c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', c ? `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}<p><a data-open="audit">Open the agent log</a></p>` : '');
+  wireFolds(box); for (const el of box.querySelectorAll('[data-open]')) el.onclick = () => openAudit(true);
+}
+
+function openAudit(on) { if (on) $('copilot').classList.add('hidden'); $('audit').classList.toggle('hidden', !on); S.auKey = null; if (on) { const c = cycleAt(D.adv, tw().cur.i); if (c) S.open['c' + c.t_idx] = true; } }
+function renderAudit(i) {
+  if ($('audit').classList.contains('hidden') || !D.adv) return;
+  const cur = cycleAt(D.adv, i), key = [cur && cur.as_of_utc, JSON.stringify(S.open), JSON.stringify(S.decisions)].join('|');
+  if (key === S.auKey) return; S.auKey = key;
+  const list = D.adv.cycles.filter((c) => c.t_idx <= i).sort((x, y) => y.t_idx - x.t_idx), body = $('auBody');
+  body.innerHTML = list.length ? list.map((c) => {
+    const rx = c.prescription || {}, nc = rx.national_context || {}, acts = actionsOf(c), crit = c.critic || {}, id = idOf(c), dec = S.decisions[id], need = needsApproval(c);
+    const red = acts.filter((a) => !isKeep(a)).length, risk = RISK[c.risk_level] ? c.risk_level : 'normal';
+    const sum = need ? (dec ? (dec.status === 'approved' ? 'approved' : 'rejected') : 'needs your approval') : red ? `${red} site${red > 1 ? 's' : ''} reduced by notice` : 'no change';
+    const sites = acts.slice().sort((x, y) => (isKeep(x) ? 1 : 0) - (isKeep(y) ? 1 : 0)).map((a) => `<div class="site"><b>${esc(plantName(a.plant_key))}</b>: <span class="w">${esc(actLine(a))}</span>${a.rationale ? '<br>' + esc(a.rationale) : ''}</div>`).join('');
+    const b = `<p>${esc(c.headline || '')}</p>
+      <div class="kv"><span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
+        <span>Nuclear offline (EDF notices)</span><span>${gw(nc.offline_nuclear_remit_mw)} GW</span>
+        ${nc.offline_environmental_remit_mw != null ? `<span>of which environmental constraints</span><span>${gw(nc.offline_environmental_remit_mw)} GW</span>` : ''}
+        ${nc.day_ahead_price_published && nc.day_ahead_price_published.peak_eur_mwh != null ? `<span>Day-ahead price, peak (published)</span><span>${fmt(nc.day_ahead_price_published.peak_eur_mwh)} €/MWh</span>` : ''}</div>
+      ${fold('c' + c.t_idx + 's', 'By site', acts.length + ' site' + (acts.length === 1 ? '' : 's'), sites || '<p>No action.</p>')}
+      ${fold('c' + c.t_idx + 'k', 'Checks', (crit.warnings || []).length + ' warning' + ((crit.warnings || []).length === 1 ? '' : 's'), '<ul>' + ((crit.warnings || []).map((w) => `<li>${esc(w)}</li>`).join('') || '<li>No warnings.</li>') + '</ul>')}
+      ${fold('c' + c.t_idx + 't', 'Trade-off', '', `<p>${esc(rx.tradeoff_summary || '')}</p>`)}
+      ${fold('c' + c.t_idx + 'a', 'Audit trail', c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}`)}
+      ${need ? (dec ? `<div class="stat">${dec.status === 'approved' ? 'Approved' : 'Rejected'} by the duty officer, ${esc(dec.at)}. <a data-undo="${esc(id)}">Undo</a></div>` : `<div class="mini"><button class="primary" data-ok="${esc(id)}">Approve</button><button data-no="${esc(id)}">Reject</button></div>`) : '<div class="stat">Logged automatically: no new change to plant output was requested, so no approval is needed.</div>'}`;
+    return fold('c' + c.t_idx, `<i class="rd" style="display:inline-block;background:${RISK[risk]};margin-right:8px"></i>${when(new Date(c.as_of_utc))}${c === cur ? '<i class="tagnow" style="font-style:normal">CURRENT</i>' : ''}`, sum, b, 'cyc' + (c === cur ? ' now' : ''));
+  }).join('') : '<p class="stat" style="padding:14px 0">No decision cycle yet at this point of the replay.</p>';
+  wireFolds(body);
+  const decide = (id, status) => { S.decisions[id] = { status, at: when(dateAt(tw().cur.i)) }; save(); S.auKey = null; };
+  for (const el of body.querySelectorAll('[data-ok]')) el.onclick = () => decide(el.dataset.ok, 'approved');
+  for (const el of body.querySelectorAll('[data-no]')) el.onclick = () => decide(el.dataset.no, 'rejected');
+  for (const el of body.querySelectorAll('[data-undo]')) el.onclick = () => { delete S.decisions[el.dataset.undo]; save(); S.auKey = null; };
+}
+function renderStatus(i) {
+  const c = cycleAt(D.adv, i), risk = c && RISK[c.risk_level] ? c.risk_level : 'normal';
+  const pend = D.adv ? D.adv.cycles.filter((x) => x.t_idx <= i && needsApproval(x) && !S.decisions[idOf(x)]).length : 0;
+  $('auditDot').style.background = c ? RISK[risk] : RISK.normal; $('auditWord').textContent = c ? RISK_WORD[risk] + (pend ? ` · ${pend} to approve` : '') : 'No cycle yet';
+}
+
+// ------------------------------------------------------------------ copilot (questions and answers, small Mistral model)
+const CO = { msgs: [], busy: false };
+const API = location.protocol.startsWith('http') ? '/api/copilot' : 'http://127.0.0.1:8777/api/copilot';
+function copilotContext() {
+  const t = tw(), i = t.cur.i, rp = t.replay, c = cycleAt(D.adv, i), fc = cycleAt(D.fc, i), n = D.nat, r1 = (v, d = 1) => (v == null ? null : +Number(v).toFixed(d));
+  const mx = (a) => (a && a.length ? Math.max(...a) : null), mn = (a) => (a && a.length ? Math.min(...a) : null), sl = fc && fc.saint_laurent;
+  return {
+    replay_time_paris: when(dateAt(i)), note: 'This is a replay of June 2026, shown as if live.', view: S.view === 'twin' ? 'Saint-Laurent B plant view' : 'France map',
+    national: n ? { demand_gw_measured: r1(lerp(n.national.demand_mw, i) / 1000), nuclear_available_gw_from_edf_notices: r1(lerp(n.avail, i) / 1000), nuclear_installed_gw: r1(n.installed / 1000), day_ahead_price_eur_mwh: r1(lerp(n.national.price_eur_mwh, i), 0) } : null,
+    fleet_sites_below_full_availability: n ? n.plants.map((p) => ({ site: p.name, available_mw: Math.round(lerp(p.avail_mw, i)), installed_mw: p.installed_mw })).filter((p) => p.available_mw < p.installed_mw - 20).sort((a, b) => (b.installed_mw - b.available_mw) - (a.installed_mw - a.available_mw)) : [],
+    saint_laurent: { river: 'Loire', reactors: '2 x 915 MW, cooling towers', loire_temperature_c_measured_6km_downstream: r1(lerp(rp.river_temp_c, i)), loire_flow_m3s_measured_at_orleans: r1(lerp(rp.river_flow_m3s, i)), air_temperature_c_weather_model: r1(lerp(rp.air_temp_c, i)),
+      available_power_mw: { B1: Math.round(lerp(rp.unit_avail_mw.B1, i)), B2: Math.round(lerp(rp.unit_avail_mw.B2, i)) }, what_if_plant_output_pct: Math.round(t.cur.what * 100),
+      river_heating_by_plant_c_simulated: r1(t.heating(i, t.cur.what), 2), heating_limit_c: 1.0, regulation: 'River heating at most 1.0 C as a daily mean (ASN decision 2015-DC-0498, EDF open data); no absolute temperature limit is listed for this plant. Heating is simulated with a simple heat balance, not measured.',
+      forecast_next_72h_timestral: sl ? { loire_temperature_c_max_median: r1(mx(sl.river_temp_c.q50)), loire_temperature_c_max_1_in_10: r1(mx(sl.river_temp_c.q90)), loire_flow_m3s_min_median: r1(mn(sl.river_flow_m3s.q50)), loire_flow_m3s_min_1_in_10: r1(mn(sl.river_flow_m3s.q10)), heating_c_max_median: r1(mx(sl.heating_c.q50), 2), heating_c_max_1_in_10: r1(mx(sl.heating_c.q90), 2) } : null },
+    demand_forecast_next_72h_timestral: fc && fc.national_demand_mw ? { peak_gw_median: r1(mx(fc.national_demand_mw.q50) / 1000), peak_gw_1_in_10: r1(mx(fc.national_demand_mw.q90) / 1000) } : null,
+    agents_latest_cycle: c ? { issued_paris: when(new Date(c.as_of_utc)), fleet_level: c.risk_level, headline: c.headline, offline_nuclear_gw: r1((c.prescription.national_context || {}).offline_nuclear_remit_mw / 1000), offline_environmental_constraints_gw: r1((c.prescription.national_context || {}).offline_environmental_remit_mw / 1000),
+      recommendations_by_site: actionsOf(c).map((a) => ({ site: plantName(a.plant_key), recommendation: actLine(a), why: a.rationale })), checks_warnings: ((c.critic || {}).warnings || []).slice(0, 4), human_approval: needsApproval(c) ? 'needed' : 'not needed: no new change to plant output was requested' } : null,
+    glossary: { measured: 'sensor or operator data', forecast: 'Timestral time-series model, median and 8 in 10 band', simulated: 'computed by a simple model, not measured', EDF_notice: 'outage or reduction published by EDF' },
+  };
+}
+function renderCopilot() {
+  const b = $('coBody');
+  b.innerHTML = CO.msgs.length ? CO.msgs.map((m) => `<div class="msg ${m.role === 'user' ? 'u' : m.role === 'error' ? 'e' : 'a'}${m.wait ? ' wait' : ''}">${esc(m.content)}${m.meta ? `<small>${esc(m.meta)}</small>` : ''}</div>`).join('') : '<div class="msg a">Ask me about what you see: a plant, the fleet, a forecast, a term. I read the same data as the dashboard at the current replay time.</div>';
+  b.scrollTop = b.scrollHeight;
+  const sug = S.view === 'twin' ? ['How much margin does Saint-Laurent have?', 'What would change that margin?', 'Is the river temperature measured?'] : ['Why is the fleet at this level?', 'Which sites are reduced and why?', 'Will demand peak higher tomorrow?'];
+  $('coSug').innerHTML = CO.msgs.length > 1 ? '' : sug.map((q) => `<button type="button">${esc(q)}</button>`).join('');
+  for (const el of $('coSug').children) el.onclick = () => ask(el.textContent);
+}
+async function ask(q) {
+  q = (q || '').trim(); if (!q || CO.busy) return; CO.busy = true; $('coSend').disabled = true; $('coIn').value = '';
+  CO.msgs.push({ role: 'user', content: q }); CO.msgs.push({ role: 'assistant', content: 'Thinking...', wait: true }); renderCopilot();
+  try {
+    const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: CO.msgs.filter((m) => !m.wait && m.role !== 'error').map((m) => ({ role: m.role, content: m.content })), context: copilotContext() }) });
+    const j = await r.json(); CO.msgs.pop();
+    if (j.reply) CO.msgs.push({ role: 'assistant', content: j.reply, meta: `${j.model || 'Mistral Small'} · ${(j.latency_ms / 1000).toFixed(1)} s · data at ${when(dateAt(tw().cur.i))}` }); else CO.msgs.push({ role: 'error', content: j.error || 'No answer.' });
+  } catch (e) { CO.msgs.pop(); CO.msgs.push({ role: 'error', content: 'The copilot needs the local server: python3 twin/server.py' }); }
+  CO.busy = false; $('coSend').disabled = false; renderCopilot(); $('coIn').focus();
+}
+function openCopilot(on) { if (on) $('audit').classList.add('hidden'); $('copilot').classList.toggle('hidden', !on); if (on) { renderCopilot(); setTimeout(() => $('coIn').focus(), 50); } }
+$('bCopilot').onclick = () => openCopilot($('copilot').classList.contains('hidden')); $('coClose').onclick = () => openCopilot(false);
+$('coForm').onsubmit = (e) => { e.preventDefault(); ask($('coIn').value); };
+$('coIn').addEventListener('keydown', (e) => e.stopPropagation());
+
+// ------------------------------------------------------------------ charts
+const chart = $('chart'), scrubC = $('scrub');
+function sizeCanvas(c) { const dpr = Math.min(devicePixelRatio, 2), r = c.getBoundingClientRect(); if (c._w !== r.width || c._h !== r.height) { c._w = r.width; c._h = r.height; c.width = r.width * dpr; c.height = r.height * dpr; } const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height); return [x, r.width, r.height]; }
+// shared frame: window of 4 days back and 3 days ahead, day grid, shaded future, "now" line
+function chartFrame(canvas, i, title, R = 16) {
+  const [c, W, H] = sizeCanvas(canvas), L = 42, Tp = 40, B = 18, w = W - L - R, h = H - Tp - B, a = i - 96, b = i + 72, X = (t) => L + (t - a) / (b - a) * w;
+  c.font = `500 11.5px ${FONT}`; c.textBaseline = 'middle';
+  c.fillStyle = 'rgba(125,180,255,.055)'; c.fillRect(X(i), Tp, X(b) - X(i), h);
+  const dayPx = 24 / (b - a) * w;
+  for (let t = Math.ceil(a / 24) * 24; t <= b; t += 24) { const x = X(t); c.strokeStyle = T.hair; c.lineWidth = 1; c.beginPath(); c.moveTo(x, Tp); c.lineTo(x, Tp + h); c.stroke(); c.fillStyle = T.t3; c.textAlign = 'left'; if (x > L - 2 && x < L + w - 44 && (dayPx > 80 || (t / 24) % 2 === 0)) c.fillText(dateAt(t).toLocaleDateString('en-GB', dayPx > 80 ? { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' } : { day: 'numeric', month: 'short', timeZone: 'UTC' }), x + 4, H - 7); }
+  c.fillStyle = T.ink; c.font = `600 12px ${FONT}`; c.textAlign = 'left'; c.fillText(title, L, 9);
+  return { c, W, H, L, R, Tp, B, w, h, a, b, X };
+}
+function yAxis(f, lo, hi, unit = '', ticks = 2) {
+  const pad = (hi - lo) * 0.1 || 1; lo -= pad; hi += pad; const Y = (v) => f.Tp + (1 - (v - lo) / (hi - lo)) * f.h, c = f.c;
+  c.font = `500 11.5px ${FONT}`; c.textAlign = 'right';
+  for (let j = 0; j <= ticks; j++) { const v = lo + pad + (hi - lo - 2 * pad) * j / ticks; c.strokeStyle = T.hair; c.beginPath(); c.moveTo(f.L, Y(v)); c.lineTo(f.L + f.w, Y(v)); c.stroke(); c.fillStyle = T.t3; c.fillText(v.toFixed(0) + unit, f.L - 6, Y(v)); }
+  return Y;
+}
+function nowLine(f, i) { const c = f.c; c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 1; c.beginPath(); c.moveTo(f.X(i), f.Tp - 4); c.lineTo(f.X(i), f.Tp + f.h + 2); c.stroke(); c.font = `600 10.5px ${FONT}`; c.textAlign = 'left'; c.fillStyle = T.ink; c.fillText('NOW', f.X(i) + 5, f.Tp + 7); }
+function legend(f, items) { const c = f.c; c.font = `500 11.5px ${FONT}`; c.textAlign = 'left'; let lx = f.L; for (const [col, txt, dash] of items) { c.strokeStyle = col; c.lineWidth = 2; c.setLineDash(dash || []); c.beginPath(); c.moveTo(lx, 26); c.lineTo(lx + 18, 26); c.stroke(); c.setLineDash([]); c.fillStyle = T.t2; c.fillText(txt, lx + 23, 26); lx += 36 + c.measureText(txt).width; } }
+function pathOf(c, X, Y, tt, vv, k = 1) { c.beginPath(); let st = false; for (let j = 0; j < tt.length; j++) { if (vv[j] == null) continue; st ? c.lineTo(X(tt[j]), Y(vv[j] * k)) : c.moveTo(X(tt[j]), Y(vv[j] * k)); st = true; } }
+function band(f, Y, ser, k, fill) { const c = f.c; c.fillStyle = fill; c.beginPath(); ser.t_idx.forEach((t, j) => (j ? c.lineTo(f.X(t), Y(ser.q90[j] * k)) : c.moveTo(f.X(t), Y(ser.q90[j] * k)))); for (let j = ser.t_idx.length - 1; j >= 0; j--) c.lineTo(f.X(ser.t_idx[j]), Y(ser.q10[j] * k)); c.closePath(); c.fill(); }
+function measured(f, Y, arr, i, k = 1) { const c = f.c, n = arr.length; c.strokeStyle = T.measured; c.lineWidth = 2; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(n - 1, Math.floor(i)); t++) { if (arr[t] == null) continue; st ? c.lineTo(f.X(t), Y(arr[t] * k)) : c.moveTo(f.X(t), Y(arr[t] * k)); st = true; } const vi = lerp(arr, i); if (vi != null) { c.lineTo(f.X(i), Y(vi * k)); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(f.X(i), Y(vi * k), 3.5, 0, 7); c.fill(); } else c.stroke(); }
+function rangeOf(arr, a, i, k = 1) { let lo = 1e9, hi = -1e9; for (let t = Math.max(0, Math.floor(a)); t <= Math.min(arr.length - 1, Math.ceil(i)); t++) if (arr[t] != null) { lo = Math.min(lo, arr[t] * k); hi = Math.max(hi, arr[t] * k); } return [lo, hi]; }
+
+function drawChart(i) {
+  const rp = tw().replay, twin = S.view === 'twin', fcyc = cycleAt(D.fc, i);
+  if (!twin) { // France: national demand
+    const f = chartFrame(chart, i, 'National electricity demand, GW'), arr = D.nat ? D.nat.national.demand_mw : null, ser = fcyc && fcyc.national_demand_mw; if (!arr) return;
+    let [lo, hi] = rangeOf(arr, f.a, i, 1e-3); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j] / 1000); hi = Math.max(hi, ser.q90[j] / 1000); }
+    const Y = yAxis(f, lo, hi); f.c.save(); f.c.beginPath(); f.c.rect(f.L, f.Tp - 3, f.w, f.h + 6); f.c.clip();
+    if (ser) { band(f, Y, ser, 1e-3, 'rgba(125,180,255,.2)'); f.c.strokeStyle = T.forecast; f.c.lineWidth = 1.8; f.c.setLineDash([6, 4]); pathOf(f.c, f.X, Y, ser.t_idx, ser.q50, 1e-3); f.c.stroke(); f.c.setLineDash([]); }
+    measured(f, Y, arr, i, 1e-3); f.c.restore(); nowLine(f, i);
+    legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]]]); return;
+  }
+  // plant: downstream temperature against the highest temperature the rule allows
+  const f = chartFrame(chart, i, 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
+  const limPast = (t) => (arr[t] == null ? null : arr[t] - heat(t, 1) + 1.0), limFut = ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] + 1.0) : null, cf = what < 0.999 && ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] * (1 - what)) : null;
+  let [lo, hi] = rangeOf(arr, f.a, i); for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v != null) hi = Math.max(hi, v); }
+  if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j], cf ? cf[j] : 1e9); hi = Math.max(hi, ser.q90[j], limFut ? limFut[j] : -1e9); }
+  const Y = yAxis(f, lo, hi, '°'); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
+  if (ser) { band(f, Y, ser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, ser.t_idx, ser.q50); c.stroke(); c.setLineDash([]); }
+  if (cf) { c.strokeStyle = T.simulated; c.lineWidth = 2.2; c.setLineDash([2, 4]); c.lineCap = 'round'; pathOf(c, f.X, Y, ser.t_idx, cf); c.stroke(); c.setLineDash([]); c.lineCap = 'butt'; }
+  c.strokeStyle = RISK.critical; c.lineWidth = 1.8; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v == null) continue; st ? c.lineTo(f.X(t), Y(v)) : c.moveTo(f.X(t), Y(v)); st = true; }
+  if (limFut) for (let j = 0; j < ser.t_idx.length; j++) { st ? c.lineTo(f.X(ser.t_idx[j]), Y(limFut[j])) : c.moveTo(f.X(ser.t_idx[j]), Y(limFut[j])); st = true; } c.stroke();
+  measured(f, Y, arr, i); c.restore(); nowLine(f, i);
+  { const m = 1 - heat(i, what); c.font = `600 12px ${FONT}`; c.textAlign = 'right'; c.fillStyle = m < 0 ? RISK.critical : m < 0.15 ? RISK.warning : T.ink; c.fillText(m >= 0 ? `now ${m.toFixed(2)} °C below the limit` : `now ${(-m).toFixed(2)} °C over the limit`, f.L + f.w, 9); }
+  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `with the plant at ${Math.round(what * 100)}%`, [2, 4]]] : []), [RISK.critical, wide ? 'highest allowed (upstream + 1.0 °C)' : 'highest allowed']]);
+}
+function drawFlow(i) {
+  if (S.view !== 'twin') return; const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
+  let [lo, hi] = rangeOf(arr, f.a, i); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
+  const Y = yAxis(f, lo, hi); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
+  // rain upstream: bars hanging from the top, solid when it has fallen, outlined when forecast
+  const wx = D.wx, PM = 4, bw = Math.max(1.5, f.w / 168 - 0.6), yb = (mm) => Math.min(f.h * 0.5, mm / PM * f.h * 0.5);
+  if (wx) { c.fillStyle = 'rgba(96,160,214,.85)'; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(wx.precip_mm.length - 1, Math.floor(i)); t++) { const v = wx.precip_mm[t]; if (v > 0.02) c.fillRect(f.X(t) - bw / 2, f.Tp, bw, yb(v)); }
+    const wc = cycleAt(wx, i); if (wc) { c.fillStyle = 'rgba(96,160,214,.4)'; wc.precip_fc.t_idx.forEach((t, j) => { const v = wc.precip_fc.mm[j]; if (t > i && v > 0.02) c.fillRect(f.X(t) - bw / 2, f.Tp, bw, yb(v)); }); } }
+  if (ser) { band(f, Y, ser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, ser.t_idx, ser.q50); c.stroke(); c.setLineDash([]); }
+  measured(f, Y, arr, i); c.restore(); nowLine(f, i);
+  c.font = `500 11px ${FONT}`; c.textAlign = 'left'; c.fillStyle = 'rgba(150,196,236,.9)'; c.fillText('rain', f.L + f.w + 5, f.Tp + 6); c.fillText(PM + ' mm/h', f.L + f.w + 5, f.Tp + f.h * 0.5);
+  c.strokeStyle = 'rgba(150,196,236,.35)'; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(f.L, f.Tp + f.h * 0.5); c.lineTo(f.L + f.w, f.Tp + f.h * 0.5); c.stroke(); c.setLineDash([]);
+  legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast', [6, 4]], ['rgba(96,160,214,.9)', f.w > 380 ? 'rain upstream (bars, from the top)' : 'rain upstream']]);
+}
+function drawScrub(i) {
+  const [c, W, H] = sizeCanvas(scrubC); const n = tw().replay.t.length, L = 42, R = 16, w = W - L - R, X = (t) => L + t / (n - 1) * w, y = H / 2;
+  c.fillStyle = 'rgba(233,238,244,.1)'; c.fillRect(L, y - 2, w, 4); c.fillStyle = 'rgba(233,238,244,.34)'; c.fillRect(L, y - 2, X(i) - L, 4);
+  for (let t = 0; t < n; t += 24) { c.fillStyle = T.border; c.fillRect(X(t), y - 5, 1, 10); }
+  if (D.adv) for (const cy of D.adv.cycles) { const dec = S.decisions[idOf(cy)]; c.fillStyle = RISK[cy.risk_level] || RISK.normal; c.beginPath(); c.arc(X(cy.t_idx), y, RANK[cy.risk_level] >= 1 ? 4.5 : 3, 0, 7); c.fill(); if (dec) { c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X(cy.t_idx) - 3, y - 8); c.lineTo(X(cy.t_idx) - 0.5, y - 6); c.lineTo(X(cy.t_idx) + 4, y - 11); c.stroke(); } }
+  c.fillStyle = '#fff'; c.beginPath(); c.arc(X(i), y, 6, 0, 7); c.fill();
+  scrubC._g = { L, w, n };
+}
+let drag = false;
+const scrubTo = (ev) => { const g = scrubC._g, r = scrubC.getBoundingClientRect(); tw().cur.i = Math.max(0, Math.min(g.n - 1, (ev.clientX - r.left - g.L) / g.w * (g.n - 1))); S.key = null; S.lastCycle = 'scrub'; };
+scrubC.addEventListener('pointerdown', (e) => { drag = true; scrubTo(e); scrubC.setPointerCapture(e.pointerId); });
+scrubC.addEventListener('pointermove', (e) => { if (drag) scrubTo(e); });
+scrubC.addEventListener('pointerup', () => { drag = false; });
+
+// ------------------------------------------------------------------ legend, wiring, loop
+function renderLegend() {
+  const m = S.metric, grad = m === 'balance' ? `linear-gradient(90deg, ${mixc(C_LAND, C_DEF, 1)}, ${mixc(C_LAND, C_LAND, 0)}, ${mixc(C_LAND, C_SUR, 1)})` : `linear-gradient(90deg, ${mixc(C_LAND, C_LAND, 0)}, ${mixc(C_LAND, C_SEQ, 1)})`;
+  $('mapLegend').innerHTML = `<b>${m === 'balance' ? 'Regional balance: production minus demand' : m === 'demand' ? 'Regional demand' : 'Regional nuclear output'}</b>
+    <div class="steps" style="background:${grad}"></div><div class="ends"><span>${m === 'balance' ? 'uses 6 GW more' : '0'}</span><span>${m === 'balance' ? 'produces 6 GW more' : '9 GW'}</span></div>
+    <div class="ln"><span class="ring"></span>Plant: white arc is the available share</div>
+    ${m === 'balance' ? '<div class="ln"><span class="arc"></span>Net transfer, simulated from the balance</div>' : ''}`;
+}
+for (const b of document.querySelectorAll('#metricSeg button')) b.onclick = () => { S.metric = b.dataset.m; for (const o of document.querySelectorAll('#metricSeg button')) o.classList.toggle('on', o === b); renderLegend(); };
+$('crumbFrance').onclick = () => setView('map'); $('crumbPlant').onclick = () => setView('twin');
+$('bAudit').onclick = () => openAudit($('audit').classList.contains('hidden')); $('auClose').onclick = () => openAudit(false);
+addEventListener('keydown', (e) => { if (e.key === 'R' && e.shiftKey) { S.decisions = {}; S.choice = {}; save(); S.key = null; } if (e.key === 'Escape' && S.view === 'twin') setView('map'); });
+
+let last = performance.now(), time = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const t = tw(); if (!t || !t.replay) return;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt; const i = t.cur.i;
+  const rb = $('ribbon'); rb.classList.toggle('whatif', t.cur.what < 0.999); rb.textContent = t.cur.what < 0.999 ? 'WHAT IF' : 'REPLAY';
+  renderKPIs(i); renderStatus(i); if (S.view === 'map') { drawMap(i); renderFleet(false); } else renderSite(i);
+  renderAudit(i); drawChart(i); drawFlow(i); drawScrub(i);
+}
+(async function start() {
+  while (!tw() || !tw().replay) await new Promise((r) => setTimeout(r, 60));
+  await loadAll(); renderLegend();
+  const q = new URLSearchParams(location.search);
+  setView(q.get('view') === 'twin' ? 'twin' : 'map'); layout();
+  if (q.has('metric')) { S.metric = q.get('metric'); renderLegend(); }
+  if (q.has('audit')) openAudit(true);
+  if (q.has('copilot')) { openCopilot(true); if (q.get('copilot').length > 1) ask(q.get('copilot')); }
+  $('loading').classList.add('done');
+  requestAnimationFrame(frame);
+  if (!DATA) setInterval(loadAll, 7000); // helper outputs appear while the page is open
+  window.__dash = { D, S, setView, selectPlant };
+})();

@@ -1,0 +1,103 @@
+"""Local server for the Heatwave control room: static files plus the copilot endpoint.
+
+    python3 twin/server.py [port]        (default 8777, binds to 127.0.0.1 only)
+
+POST /api/copilot  {"messages": [{"role": "user"|"assistant", "content": "..."}], "context": {...}}
+The copilot is a small Mistral model for questions and answers about what is on screen. It is separate from the
+decision agents and takes no decisions. The API key is read from the repository's .env and never leaves this process.
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+MODEL = os.environ.get("COPILOT_MODEL", "mistral-small-latest")
+SYSTEM = (
+    "You are the copilot of a control-room dashboard used by duty officers and grid dispatchers during a heatwave in France. "
+    "You answer questions about what the dashboard shows: nuclear plant availability, river temperature and flow, the plant's heating of the river against its limit, "
+    "national electricity demand, forecasts, and the recommendations written by separate decision agents. "
+    "Use only the JSON context provided below and general knowledge to explain terms. If the context does not contain the answer, say so plainly. "
+    "Never invent numbers. Say whether a value is measured, forecast or simulated when it matters. You do not take or approve decisions: the human does. "
+    "Answer in the language of the question, in at most 5 short sentences, plain words, no markdown headings, no bullet lists unless asked."
+)
+
+
+def api_key():
+    if os.environ.get("MISTRAL_API_KEY"):
+        return os.environ["MISTRAL_API_KEY"].strip()
+    env = ROOT.parent / ".env"
+    if env.exists():
+        for line in env.read_text().splitlines():
+            if line.strip().startswith("MISTRAL_API_KEY"):
+                return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return ""
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k):
+        super().__init__(*a, directory=str(ROOT), **k)
+
+    def log_message(self, fmt, *args):
+        if "/api/" in (args[0] if args else ""):
+            sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
+
+    def _json(self, code, obj):
+        body = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        super().end_headers()
+
+    def do_OPTIONS(self):
+        self._json(204, {})
+
+    def do_GET(self):
+        if self.path == "/":
+            self.send_response(302); self.send_header("Location", "/src/index.html"); self.end_headers(); return
+        if self.path.startswith("/api/copilot/health"):
+            return self._json(200, {"ok": bool(api_key()), "model": MODEL})
+        return super().do_GET()
+
+    def do_POST(self):
+        if not self.path.startswith("/api/copilot"):
+            return self._json(404, {"error": "not found"})
+        key = api_key()
+        if not key:
+            return self._json(503, {"error": "MISTRAL_API_KEY is not set in .env"})
+        try:
+            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")) or 0) or b"{}")
+            msgs = [m for m in req.get("messages", []) if m.get("role") in ("user", "assistant") and isinstance(m.get("content"), str)][-12:]
+            ctx = json.dumps(req.get("context", {}), ensure_ascii=False)[:14000]
+            payload = {"model": MODEL, "temperature": 0.2, "max_tokens": 400,
+                       "messages": [{"role": "system", "content": SYSTEM + "\n\nDashboard context (JSON):\n" + ctx}] + msgs}
+            t0 = time.time()
+            r = urllib.request.Request("https://api.mistral.ai/v1/chat/completions", data=json.dumps(payload).encode(),
+                                       headers={"Authorization": "Bearer " + key, "Content-Type": "application/json", "Accept": "application/json"})
+            with urllib.request.urlopen(r, timeout=45) as resp:
+                out = json.loads(resp.read())
+            content = out["choices"][0]["message"]["content"]
+            if isinstance(content, list):
+                content = "".join(c.get("text", "") for c in content if isinstance(c, dict))
+            return self._json(200, {"reply": content.strip(), "model": out.get("model", MODEL), "latency_ms": int((time.time() - t0) * 1000), "usage": out.get("usage")})
+        except urllib.error.HTTPError as e:
+            return self._json(502, {"error": "Mistral API error %s: %s" % (e.code, e.read().decode(errors="replace")[:300])})
+        except Exception as e:  # network down, bad request body
+            return self._json(500, {"error": str(e)[:300]})
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8777
+    print("Heatwave control room on http://127.0.0.1:%d  (copilot model: %s, key %s)" % (port, MODEL, "found" if api_key() else "MISSING"))
+    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
