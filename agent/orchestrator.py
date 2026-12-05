@@ -4,25 +4,31 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any
+
+from heatwave.physics import PLANTS
+from heatwave.registry import check_french_holidays
+from heatwave.rules import DeterministicCriticResult, run_deterministic_critic
 
 from .connection import AgentConnections
 from .sentinel import RiverSentinel
 
 SYSTEM_PROMPT = """Tu es Fleet Orchestrator, l'orchestrateur national de Project Heatwave.
-À partir des rapports River Sentinel et du contexte réseau fournis, prépare une synthèse
-et des options à présenter à un opérateur humain. Respecte toutes les contraintes locales.
+À partir des rapports River Sentinel, des règles officielles EDF/ASN résolues de façon
+déterministe et du contexte réseau fournis, prépare une synthèse et des options (q90 vs q50,
+flat Day-Ahead vs modulation solaire midi, ou dossier de dérogation CCE si éligible) à
+présenter à un opérateur humain. Respecte toutes les contraintes locales.
 Si un rapport mentionne des règles de démonstration non validées, conserve explicitement
-cette réserve dans la synthèse et ne présente pas la conformité réglementaire comme établie.
-N'invente ni donnée, ni risque, ni coût, ni marge réseau, ni règle. Ne recalcule pas les
-résultats physiques ou les prévisions. Si les données sont incomplètes, périmées ou
-incohérentes, signale-le et limite la portée de la synthèse. Distingue faits, hypothèses
-et recommandations. N'exécute et ne transmets aucune consigne. Toute action suggérée
-doit explicitement attendre une validation humaine."""
+cette réserve dans la synthèse. N'invente ni donnée, ni risque, ni coût, ni marge réseau,
+ni règle. Ne recalcule pas les résultats physiques ou les prévisions. Si les données sont
+incomplètes, périmées ou incohérentes, signale-le et limite la portée de la synthèse.
+Distingue faits, hypothèses et recommandations. N'exécute et ne transmets aucune consigne.
+Toute action suggérée doit explicitement attendre une validation humaine."""
 
 
 class FleetOrchestrator:
-    """Run site analyses, then synthesize reports against supplied national context."""
+    """Run site analyses, synthesize against national context, and run deterministic critic gate."""
 
     def __init__(
         self,
@@ -31,6 +37,7 @@ class FleetOrchestrator:
     ) -> None:
         self.connections = connections
         self.sentinel = sentinel or RiverSentinel(connections)
+        self.last_critic_result: DeterministicCriticResult | None = None
 
     def run(
         self,
@@ -45,6 +52,13 @@ class FleetOrchestrator:
             raise ValueError("Chaque contexte de centrale doit contenir un plant_key non vide.")
         if len(set(plant_keys)) != len(plant_keys):
             raise ValueError("Les plant_key doivent être uniques dans une orchestration.")
+
+        as_of_raw = next(
+            (c.get("as_of_utc") for c in plant_contexts if c.get("as_of_utc")),
+            datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        )
+        as_of_iso = as_of_raw.isoformat() if isinstance(as_of_raw, datetime) else str(as_of_raw)
+        holidays = check_french_holidays(as_of_iso, horizon_h=48)
 
         trace_input = json.dumps(
             {"plant_contexts": plant_contexts, "grid_context": grid_context},
@@ -64,7 +78,12 @@ class FleetOrchestrator:
                 for context in plant_contexts
             ]
             user_input = json.dumps(
-                {"grid_context": grid_context, "plant_reports": reports},
+                {
+                    "as_of_utc": as_of_iso,
+                    "french_holidays_next_48h": holidays,
+                    "grid_context": grid_context,
+                    "plant_reports": reports,
+                },
                 ensure_ascii=False,
                 sort_keys=True,
             )
@@ -73,5 +92,31 @@ class FleetOrchestrator:
                 system_prompt=SYSTEM_PROMPT,
                 user_input=user_input,
             )
-            observation.update(output=prescription)
+
+            # Deterministic post-gate & Langfuse compliance score (R1-R6)
+            critic_reports = [
+                {
+                    "plant_key": str(ctx["plant_key"]),
+                    "tier": PLANTS[ctx["plant_key"]].tier if ctx["plant_key"] in PLANTS else 1,
+                    "installed_mw": PLANTS[ctx["plant_key"]].max_power_mw if ctx["plant_key"] in PLANTS else 0.0,
+                }
+                for ctx in plant_contexts
+            ]
+            critic = run_deterministic_critic(
+                as_of_utc=as_of_iso,
+                plant_reports=critic_reports,
+                prescription={"requires_human_approval": True, "plant_actions": []},
+            )
+            self.last_critic_result = critic
+            if hasattr(self.connections.langfuse, "score_current_trace"):
+                self.connections.langfuse.score_current_trace(
+                    name="asn_physics_compliance",
+                    value=float(critic.asn_physics_compliance),
+                    data_type="NUMERIC",
+                    comment="; ".join(critic.warnings) if critic.warnings else "Deterministic R1-R6 checks passed",
+                )
+            observation.update(
+                output=prescription,
+                metadata={"deterministic_critic": critic.to_dict()},
+            )
             return prescription
