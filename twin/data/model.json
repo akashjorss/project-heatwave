@@ -1,0 +1,9 @@
+{
+  "k": 15.8,
+  "formula": "heating_degC = k * (available_power_B1 + available_power_B2) / 1830 MW / Loire_flow_m3s",
+  "label": "simulated",
+  "note": "Simple heat balance. k is set so that both units at full output, at the lowest daily flow of August 2025 (27.5 m3/s at Orleans, Hub'Eau K435001010), give the peak river heating EDF reported for 2025 (0.574 degC, EDF environmental report REA 2025). Assumes the 2025 peak happened at that flow with both units at full output; not verified.",
+  "limit_degC": 1.0,
+  "limit_source": "ASN decision 2015-DC-0498, as quoted in EDF REA 2025; EDF open data edf_thermal_limits",
+  "outfall": "position illustrative; not found in public sources"
+}

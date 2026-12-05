@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Heatwave control room</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports": {"three": "../vendor/three.module.min.js", "three/addons/": "../vendor/"}}
+</script>
+</head>
+<body class="view-map">
+
+<header id="topbar">
+  <div class="brand">Heatwave control room</div>
+  <nav class="crumbs"><a id="crumbFrance" class="on">France</a><span id="crumbSep" class="hidden">/</span><a id="crumbPlant" class="hidden">Saint-Laurent B</a></nav>
+  <div class="clockbox"><span id="ribbon" class="ribbon">REPLAY</span><span id="clock">...</span></div>
+  <button id="bAudit" title="Open the agent log"><i id="auditDot"></i><span id="auditWord">--</span><small>Agent log</small></button>
+  <button id="bCopilot" title="Ask the copilot a question">Copilot</button>
+  <div class="kpis">
+    <div class="kpi"><label>National demand</label><div><b id="kDemand">--</b><small>GW</small></div></div>
+    <div class="kpi"><label>Nuclear available</label><div><b id="kNuc">--</b><small id="kNucOf">/ -- GW</small></div></div>
+    <div class="kpi"><label>Day-ahead price</label><div><b id="kPrice">--</b><small>€/MWh</small></div></div>
+  </div>
+  <div class="transport">
+    <button id="play">Pause</button>
+    <select id="speed"><option value="4" selected>normal</option><option value="14">fast</option></select>
+  </div>
+</header>
+
+<aside id="leftcol">
+  <section id="natPanel" class="onlymap">
+    <h3>Fleet</h3>
+    <div class="seg" id="metricSeg">
+      <button data-m="balance" class="on">Balance</button><button data-m="demand">Demand</button><button data-m="nuclear">Nuclear</button>
+    </div>
+    <div class="phead"><span>Plant</span><span>Available / installed, MW</span></div>
+    <div id="plantList" class="plist"></div>
+    <div id="plantDetail" class="hidden"></div>
+  </section>
+
+  <section id="left" class="onlytwin">
+    <div class="ptitle">Saint-Laurent B <span>Loire, 2 reactors of 915 MW</span></div>
+    <div class="card hero" id="heatCard">
+      <div class="lab">River heating by the plant <i class="b s">simulated</i></div>
+      <div class="big"><span id="vD">--</span><small>°C</small></div>
+      <div class="gauge"><div id="gFill"></div><div class="lim"></div></div>
+      <div class="gl"><span id="vMargin"></span><span>limit 1.0 °C</span></div>
+      <div class="what">
+        <label>What if the plant runs at <b id="vW">100% of its available power</b></label>
+        <input id="what" type="range" min="0" max="100" value="100" step="5">
+      </div>
+    </div>
+    <div class="card">
+      <div class="lab">Loire, 6 km downstream <i class="b m">measured</i></div>
+      <div class="mid"><span id="vT">--</span><small>°C</small></div>
+    </div>
+    <div class="card two">
+      <div><div class="lab">Flow <i class="b m">measured</i></div><div class="mid"><span id="vQ">--</span><small>m³/s</small></div></div>
+      <div><div class="lab">Air <i class="b f">forecast</i></div><div class="mid"><span id="vA">--</span><small>°C</small></div></div>
+    </div>
+    <div class="card">
+      <div class="lab">Available power <i class="b m">EDF notices</i></div>
+      <div class="unit"><b>B1</b><div class="bar"><div id="bB1"></div></div><span id="vB1">--</span></div>
+      <div class="unit"><b>B2</b><div class="bar"><div id="bB2"></div></div><span id="vB2">--</span></div>
+    </div>
+    <div id="siteSections"></div>
+  </section>
+</aside>
+
+<main id="stage">
+  <canvas id="gl"></canvas>
+  <canvas id="map"></canvas>
+  <div id="labels" class="onlytwin"></div>
+  <div id="views" class="onlytwin seg">
+    <button data-v="natural" class="on">Natural</button><button data-v="temp">River temperature</button><button data-v="heat">Heating</button>
+  </div>
+  <div id="legend" class="hidden">
+    <div id="legTitle"></div>
+    <canvas id="legBar" width="220" height="10"></canvas>
+    <div class="legTicks"><span id="leg0"></span><span id="leg1"></span></div>
+  </div>
+  <div id="mapLegend" class="onlymap"></div>
+  <div id="credit">© OpenStreetMap contributors, IGN, RTE éCO2mix, EDF, Hub'Eau, Natural Earth. Plant model is illustrative.</div>
+</main>
+<div id="tip" class="hidden"></div>
+
+<footer id="bottom">
+  <div class="charts"><canvas id="chart"></canvas><canvas id="chart2" class="onlytwin"></canvas></div>
+  <canvas id="scrub"></canvas>
+</footer>
+
+<aside id="audit" class="hidden">
+  <div class="auh"><div><b>Agent log</b><span>Every decision cycle, with its inputs and checks</span></div><button id="auClose">Close</button></div>
+  <div id="auBody"></div>
+</aside>
+
+<aside id="copilot" class="hidden">
+  <div class="auh"><div><b>Copilot</b><span>Mistral Small. Answers questions about what is on screen. It takes no decisions.</span></div><button id="coClose">Close</button></div>
+  <div id="coBody"></div>
+  <div id="coSug"></div>
+  <form id="coForm"><input id="coIn" type="text" placeholder="Ask about this plant, the fleet or the forecast" autocomplete="off"><button id="coSend" type="submit">Send</button></form>
+</aside>
+
+<div id="loading">Loading...</div>
+<script type="module" src="app.js"></script>
+<script type="module" src="dash.js"></script>
+</body>
+</html>

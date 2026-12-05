@@ -1,0 +1,472 @@
+[
+ {
+  "key": "n_towers",
+  "value": 2,
+  "unit": "count",
+  "label": "number of natural-draught cooling towers at Saint-Laurent B",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": "Two towers for the B units, confirmed by photos (one per unit)"
+ },
+ {
+  "key": "tower_height_m",
+  "value": 120,
+  "unit": "m",
+  "label": "cooling tower height",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": "Wikipedia states height limited to 120 m (visibility from Chambord); also stated by loirevalley-worldheritage.org. Treat as the cap, actual may be a few m lower"
+ },
+ {
+  "key": "tower_base_diameter_m",
+  "value": 90,
+  "unit": "m",
+  "label": "cooling tower outer base diameter",
+  "source_url": null,
+  "note": "Estimate: typical for 120 m CP-series tower, not found in sources; photos show a wide ring basin around the base"
+ },
+ {
+  "key": "tower_throat_diameter_m",
+  "value": 55,
+  "unit": "m",
+  "label": "cooling tower throat diameter",
+  "source_url": null,
+  "note": "Estimate: typical hyperboloid proportion, not found"
+ },
+ {
+  "key": "tower_top_diameter_m",
+  "value": 58,
+  "unit": "m",
+  "label": "cooling tower top outer diameter",
+  "source_url": null,
+  "note": "Estimate: typical, not found; in photos top is a bit wider than the throat"
+ },
+ {
+  "key": "tower_throat_height_m",
+  "value": 90,
+  "unit": "m",
+  "label": "height of the throat above ground",
+  "source_url": null,
+  "note": "Estimate: typical hyperboloid proportion"
+ },
+ {
+  "key": "tower_type",
+  "value": "natural-draught hyperboloid, wet (evaporative), reinforced concrete",
+  "unit": "text",
+  "label": "cooling tower type",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025 describes 'aéroréfrigérant' atmospheric tower with visible plume; photos show vertical ribbing, grey concrete"
+ },
+ {
+  "key": "n_reactors_B",
+  "value": 2,
+  "unit": "count",
+  "label": "operating PWR units B1 and B2",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": "CP2 series, grid connection Jan and Jun 1981 (REA 2025)"
+ },
+ {
+  "key": "containment_outer_diameter_m",
+  "value": 41,
+  "unit": "m",
+  "label": "CP series single-wall prestressed concrete containment outer diameter",
+  "source_url": null,
+  "note": "Estimate: typical: inner diameter about 37 m, wall about 0.9 m; not fetched from a page"
+ },
+ {
+  "key": "containment_height_m",
+  "value": 56,
+  "unit": "m",
+  "label": "containment total height to dome top",
+  "source_url": null,
+  "note": "Estimate: typical for CP series, about 55 to 60 m; not fetched"
+ },
+ {
+  "key": "containment_shape",
+  "value": "cylinder with hemispherical (shallow) dome, no steel liner outside, one wall",
+  "unit": "text",
+  "label": "dome shape",
+  "source_url": null,
+  "note": "Estimate: from photos: brownish-orange domes; the CP series is single wall with internal liner"
+ },
+ {
+  "key": "fuel_building_size_m",
+  "value": [
+   30,
+   25,
+   35
+  ],
+  "unit": "m (L,W,H)",
+  "label": "fuel and auxiliary building box size per unit",
+  "source_url": null,
+  "note": "Estimate: rough guess from photos, boxes beside the dome roughly 60 percent of dome height"
+ },
+ {
+  "key": "turbine_hall_size_m",
+  "value": [
+   130,
+   40,
+   30
+  ],
+  "unit": "m (L,W,H)",
+  "label": "turbine hall length, width, height",
+  "source_url": null,
+  "note": "Estimate: typical for 900 MW (about 120 to 140 m long), low-slung, one hall per unit; not fetched"
+ },
+ {
+  "key": "turbine_hall_look",
+  "value": "light grey-blue and metallic blue cladding, low flat or slightly vaulted roof",
+  "unit": "text",
+  "label": "turbine hall appearance",
+  "source_url": null,
+  "note": "Estimate: observed in photo aerial_nitot.jpg"
+ },
+ {
+  "key": "ungg_A_building_height_m",
+  "value": 60,
+  "unit": "m",
+  "label": "height of each UNGG reactor building (A1, A2)",
+  "source_url": null,
+  "note": "Estimate: from photo a1_a2_saint_laurent.jpg: large steel-framed cubes, roughly 55 to 65 m; not in sources"
+ },
+ {
+  "key": "ungg_A_footprint_m",
+  "value": [
+   45,
+   45
+  ],
+  "unit": "m (L,W)",
+  "label": "UNGG building footprint",
+  "source_url": null,
+  "note": "Estimate: rough guess from photo; A2 slightly larger than A1"
+ },
+ {
+  "key": "ungg_A_state",
+  "value": "A1 shut down 18 Apr 1990, A2 27 May 1992; full dismantling in progress (decree 2010-510 of 18 May 2010)",
+  "unit": "text",
+  "label": "UNGG state",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux and https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "Two graphite sleeve silos (INB 74) hold about 2000 t of graphite sleeves; cooling towers of site A disused (falcons nest there)"
+ },
+ {
+  "key": "ungg_A1_power",
+  "value": "390 MWe net, 1650 MWth",
+  "unit": "text",
+  "label": "A1 rating",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": "A2: 465 MWe net, 1475 MWth"
+ },
+ {
+  "key": "loire_mean_flow_m3s",
+  "value": 400,
+  "unit": "m3/s",
+  "label": "mean Loire flow at the plant",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": "Wikipedia: 'de l'ordre de 400 m3/s'"
+ },
+ {
+  "key": "plant_bank",
+  "value": "left bank (Loire flows NE to SW between Orleans and Blois), at Saint-Laurent-Nouan",
+  "unit": "text",
+  "label": "location",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025 says 'rive gauche'"
+ },
+ {
+  "key": "weir_exists",
+  "value": "yes, a weir (seuil) across the Loire at the plant with a fish pass",
+  "unit": "bool",
+  "label": "weir",
+  "source_url": "https://www.reperesdecrues.developpement-durable.gouv.fr/export/1203748/repere",
+  "note": "Flood marks are 'amont du seuil de la centrale'; ANCCLI avis: weir designed for under 3 m/s in the fish pass. Weir length and height not found"
+ },
+ {
+  "key": "weir_position",
+  "value": "at the upstream (NE) end of the site, A1/A2 beside it; towers at the downstream end",
+  "unit": "text",
+  "label": "layout",
+  "source_url": null,
+  "note": "Estimate: from aerial photo aerial_suaudeau.jpg: weir visible at the left (upstream) tip, a short side arm/channel runs behind (north of) the site platform, towers on the downstream point. Intake and discharge exact positions not found"
+ },
+ {
+  "key": "weir_length_m",
+  "value": 400,
+  "unit": "m",
+  "label": "weir length",
+  "source_url": null,
+  "note": "Estimate: rough guess from aerial photo, about the width of the river"
+ },
+ {
+  "key": "thermal_power_mwth",
+  "value": 2785,
+  "unit": "MWth",
+  "label": "thermal power per unit B",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": ""
+ },
+ {
+  "key": "net_mwe",
+  "value": 915,
+  "unit": "MWe",
+  "label": "net electrical power per unit",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": "REA 2025 says 900 MW available to the grid"
+ },
+ {
+  "key": "gross_mwe",
+  "value": 956,
+  "unit": "MWe",
+  "label": "gross electrical power per unit",
+  "source_url": "https://fr.wikipedia.org/wiki/Centrale_nucléaire_de_Saint-Laurent-des-Eaux",
+  "note": ""
+ },
+ {
+  "key": "n_loops",
+  "value": 3,
+  "unit": "count",
+  "label": "estimate",
+  "source_url": null,
+  "note": "Estimate: CP series has 3 loops and 3 steam generators, standard knowledge, not fetched"
+ },
+ {
+  "key": "steam_generator_count",
+  "value": 3,
+  "unit": "count per unit",
+  "label": "steam generators",
+  "source_url": null,
+  "note": "Estimate: one per loop, 3 loops"
+ },
+ {
+  "key": "primary_pressure_bar",
+  "value": 155,
+  "unit": "bar",
+  "label": "primary circuit pressure",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025: 155 bars and about 300 C (mean)"
+ },
+ {
+  "key": "primary_mean_temp_c",
+  "value": 300,
+  "unit": "degC",
+  "label": "primary mean temperature",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": ""
+ },
+ {
+  "key": "hot_leg_c",
+  "value": 323,
+  "unit": "degC",
+  "label": "hot leg",
+  "source_url": null,
+  "note": "Estimate: typical 900 MW PWR about 322 to 328"
+ },
+ {
+  "key": "cold_leg_c",
+  "value": 286,
+  "unit": "degC",
+  "label": "cold leg",
+  "source_url": null,
+  "note": "Estimate: typical 900 MW PWR about 286 to 292"
+ },
+ {
+  "key": "core_flow_m3s",
+  "value": 14.5,
+  "unit": "m3/s",
+  "label": "total primary flow",
+  "source_url": null,
+  "note": "Estimate: about 3 x 17400 m3/h typical"
+ },
+ {
+  "key": "steam_pressure_bar",
+  "value": 58,
+  "unit": "bar",
+  "label": "steam pressure at SG outlet",
+  "source_url": null,
+  "note": "Estimate: typical 900 MW about 55 to 58 bar"
+ },
+ {
+  "key": "steam_temp_c",
+  "value": 272,
+  "unit": "degC",
+  "label": "saturated steam temperature",
+  "source_url": null,
+  "note": "Estimate: saturation at about 58 bar"
+ },
+ {
+  "key": "condenser_cooling_water_in_c",
+  "value": 18,
+  "unit": "degC",
+  "label": "cold water at condenser from tower basin",
+  "source_url": null,
+  "note": "Estimate: typical; varies with ambient 10 to 30"
+ },
+ {
+  "key": "condenser_cooling_water_dT_c",
+  "value": 13,
+  "unit": "degC",
+  "label": "temperature rise across condenser",
+  "source_url": null,
+  "note": "Estimate: typical for closed tower circuit; checked: (2785-956 MWth)/(4.18 MJ/m3K x 13 K) = 34 m3/s"
+ },
+ {
+  "key": "cooling_tower_circulating_flow_m3s",
+  "value": 34,
+  "unit": "m3/s per unit",
+  "label": "circulating water flow tower circuit",
+  "source_url": null,
+  "note": "Estimate: derived from heat rejected 1829 MWth and dT 13 K; not stated in sources. Sources only say about 50 m3/s per unit for OPEN circuits (REA 2025)"
+ },
+ {
+  "key": "heat_split_tower",
+  "value": {
+   "latent": 0.75,
+   "sensible": 0.25
+  },
+  "unit": "fraction",
+  "label": "tower heat rejection split",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025: 75 percent latent, 25 percent sensible; remainder to the river through the blowdown (purge), which is the thermal release"
+ },
+ {
+  "key": "river_withdrawal_mean_m3s",
+  "value": 3.19,
+  "unit": "m3/s",
+  "label": "mean instantaneous surface water withdrawal 2025 (both units)",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025 table: max 4.85 m3/s, limit 7 m3/s; daily mean 251000 m3 (limit 605000)"
+ },
+ {
+  "key": "river_withdrawal_max_m3s",
+  "value": 4.85,
+  "unit": "m3/s",
+  "label": "max instantaneous withdrawal 2025",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "limit 7.0 m3/s (ASN decision 2015-DC-0499)"
+ },
+ {
+  "key": "river_withdrawal_annual_m3",
+  "value": 91500000.0,
+  "unit": "m3/yr",
+  "label": "annual surface withdrawal 2025",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "limit 127e6 m3/yr; cooling water 91.5 Mm3 (2024: 101 Mm3, 2023: 71.6 Mm3)"
+ },
+ {
+  "key": "evaporation_annual_m3",
+  "value": 22700000.0,
+  "unit": "m3/yr",
+  "label": "water consumed (evaporated via towers) 2025, both units",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025: consumption is the evaporated water; monthly 1.2 to 2.8 Mm3; equals about 0.72 m3/s mean, about 0.36 m3/s per unit incl. outages"
+ },
+ {
+  "key": "evaporation_m3s_both_units_mean",
+  "value": 0.72,
+  "unit": "m3/s",
+  "label": "mean evaporation 2025",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "derived: 22.7e6 / 3.156e7 s"
+ },
+ {
+  "key": "evaporation_m3s_per_unit_full_power",
+  "value": 0.55,
+  "unit": "m3/s",
+  "label": "evaporation per unit at full power",
+  "source_url": null,
+  "note": "Estimate: 0.75 x 1829 MW / 2.43 MJ/kg; physical estimate, sourced fraction"
+ },
+ {
+  "key": "blowdown_discharge_annual_m3",
+  "value": 68300000.0,
+  "unit": "m3/yr",
+  "label": "cooling water returned to the Loire 2025 (blowdown)",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025 'Restitution' table; about 2.2 m3/s mean; 75.25 percent of withdrawal returned. Consistent with withdrawal minus consumption (91.5-22.7=68.8)"
+ },
+ {
+  "key": "blowdown_m3s_mean",
+  "value": 2.17,
+  "unit": "m3/s",
+  "label": "mean blowdown to river",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "derived: 68.3e6/3.156e7"
+ },
+ {
+  "key": "river_heating_mean_monthly_max_c",
+  "value": 0.19,
+  "unit": "degC",
+  "label": "highest monthly mean river heating 2025",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/EDF_RAPPORT_Saint-Laurent_2025_BD.pdf and https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "October 2025 (rapport d'information: 0.19; REA 2025 table gives 0.20 for October)"
+ },
+ {
+  "key": "river_heating_peak_c",
+  "value": 0.574,
+  "unit": "degC",
+  "label": "highest calculated upstream-downstream heating 2025",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "August 2025; negative values (-0.07) also occur, so it is a calculated quantity"
+ },
+ {
+  "key": "river_heating_typical_c",
+  "value": 0.1,
+  "unit": "degC",
+  "label": "typical monthly mean heating",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "0.03 to 0.20 degC monthly means 2025, summer around 0.15"
+ },
+ {
+  "key": "loire_upstream_temp_max_2025_c",
+  "value": 29.9,
+  "unit": "degC",
+  "label": "max upstream Loire temperature 2025",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "July 2025; monthly mean downstream after mixing up to 22.8 (Jul)"
+ },
+ {
+  "key": "heating_limit_c",
+  "value": 1.0,
+  "unit": "degC",
+  "label": "regulatory river heating limit",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "ASN decision 2015-DC-0498, article EDF-SLT-42; normal climatic conditions. Akash states 1 degC daily mean, 1.5 when Loire flow <100 m3/s and upstream <15 degC (EDF open data); I could not fetch the ASN PDF (host unreachable from my tools)"
+ },
+ {
+  "key": "absolute_downstream_temp_limit_c",
+  "value": null,
+  "unit": "degC",
+  "label": "estimate",
+  "source_url": null,
+  "note": "NOT FOUND. REA 2025 only cites a heating limit (1 degC) in normal conditions and mentions 'exceptional climate conditions' limits without giving numbers. Could not fetch ASN 2015-DC-0498/0499 text"
+ },
+ {
+  "key": "temp_stations",
+  "value": "continuous upstream, discharge and downstream temperature measurement",
+  "unit": "text",
+  "label": "monitoring",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": "REA 2025 p.49: continuous measurements upstream, at the discharge and downstream; exact station locations not found"
+ },
+ {
+  "key": "hubeau_station_04051850",
+  "value": "Loire a Muides-sur-Loire, lat 47.67398, lon 1.52557, at bridge D112",
+  "unit": "text",
+  "label": "Hub'Eau station",
+  "source_url": "https://hubeau.eaufrance.fr/api/v1/temperature/station?code_station=04051850&format=json",
+  "note": ""
+ },
+ {
+  "key": "hubeau_station_position",
+  "value": "downstream of the plant, about 6.5 km straight line (about 7 to 8 km along the river)",
+  "unit": "text",
+  "label": "station relative to plant",
+  "source_url": null,
+  "note": "Estimate: Loire flows NE to SW; Muides lies SW of Saint-Laurent-Nouan. Plant coordinates assumed about 47.72 N, 1.58 E (not fetched). Station is not the plant's own regulatory station, as far as I could verify"
+ },
+ {
+  "key": "site_staff",
+  "value": 1250,
+  "unit": "persons",
+  "label": "daily staff",
+  "source_url": "https://www.edf.fr/sites/groupe/files/2026-06/REA_2025.pdf",
+  "note": ""
+ }
+]
