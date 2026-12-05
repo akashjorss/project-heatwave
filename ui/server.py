@@ -1,6 +1,6 @@
-"""Project Heatwave — Control Room UI Server (ClickHouse Cloud + Physics Engine).
+"""Project Heatwave — Control Room API server (ClickHouse Cloud + Physics Engine).
 
-Serves the interactive 3D cockpit frontend and exposes REST endpoints backed by:
+Exposes REST endpoints (the old cockpit frontend was removed; the demo UI is twin/) backed by:
   1. Live ClickHouse Cloud (`project_heatwave.source_records` — 3.5M+ real observations)
   2. Deterministic `heatwave.physics` engine (downstream T_down cones, REP ramps, market costs)
 
@@ -25,10 +25,9 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, jsonify, request
 
 ROOT = Path(__file__).resolve().parents[1]
-UI_DIR = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
@@ -43,7 +42,7 @@ from heatwave.physics import (  # noqa: E402
     merge_order_into_schedule,
 )
 
-app = Flask(__name__, static_folder=str(UI_DIR), static_url_path="")
+app = Flask(__name__, static_folder=None)
 
 _SESSION_DECISIONS: list[dict[str, Any]] = []
 _SCENARIO_CACHE: dict[str, dict[str, Any]] = {}
@@ -488,11 +487,6 @@ def _parse_orders(raw_orders: list[dict[str, Any]]) -> list[PowerOrder]:
 
 
 # ===== ROUTES =====
-@app.route("/")
-def index() -> Any:
-    return send_from_directory(UI_DIR, "index.html")
-
-
 @app.route("/api/health")
 def api_health() -> Any:
     ch_ok = False
