@@ -15,7 +15,8 @@ public holiday, where the Timestral demand forecast is too high and the orchestr
    the tool `get_calendar`. For a holiday or a bridge day it calls `get_day_type_effect`, which
    returns how demand on past days of that type compared with the same weekday one week before and
    after (measured on Energy-Charts load, only days before the cycle time). It then calls
-   `apply_demand_correction(date, factor)`. Code rejects a factor outside the measured range. The
+   `apply_demand_correction(date, factor)`. Code rejects a factor outside the measured range. A day with fewer
+   than 12 hours in the horizon is not corrected: the ratio is measured on whole days. The
    tension level and every later step use the corrected demand; the raw Timestral forecast is kept
    in `forecast_review.demand_before_review`.
 3. **Plant agents (Mistral Large, one per plant in scope, same prompt).**
@@ -38,19 +39,25 @@ public holiday, where the Timestral demand forecast is too high and the orchestr
 
 ## Langfuse
 
-- **One trace per cycle**, named `Decision cycle · 13 Jul 2026 06:00 UTC`, and one per stress test, all
-  grouped in one session per run (`meta.langfuse.session_id`).
-- **Inside a trace, every step has a plain name:**
+- **One trace per cycle**, and one per stress test, grouped in one session per run
+  (`meta.langfuse.session_id`). The trace name says what happened, for example
+  `Decision cycle · 13 Jul 2026 · Timestral corrected on 2 days · 3 derogation requests`.
+  Traces with a public holiday or a bridge day in the horizon carry the tag `public-holiday-in-horizon`.
+- **Inside a trace, six numbered steps:**
   `1 · Situation (code): demand, prices, outages`,
-  `2 · Orchestrator reviews the Timestral demand forecast`,
-  `3 · Plant agent · <plant>`,
+  `2 · Orchestrator criticises the Timestral demand forecast` (the name ends with
+  `CORRECTED 13 Jul x 0.944, 14 Jul x 0.9` and the step is flagged Warning when a correction is made,
+  or with `nothing to correct`),
+  `3 · Plant agents report (one per plant, same agent)`,
   `4 · Orchestrator decides on derogation requests`,
   `5 · If the operator approves: plant agents re-plan`,
   `6 · Evaluation by a Mistral judge`.
-  Each Mistral call is a generation named `Mistral Large · <agent> · call <n>` (model, tokens,
-  latency, linked prompt). Each tool call is a tool span named with the tool and its arguments, for
-  example `Tool · apply_demand_correction · 2026-07-14 x 0.9` or
-  `Tool · simulate_power_change · 80% from hour 6`.
+  Repeated Mistral calls of one agent share one name (`Mistral Large · orchestrator as forecast critic`,
+  `Mistral Large · plant agent`), tools are named `Tool · get_calendar`, `Tool · get_day_type_effect`,
+  `Tool · apply_demand_correction · 2026-07-14 x 0.9`, `Tool · simulate_power_change`; arguments and
+  results are in each span's input and output.
+- **The trace output** tells the cycle in order: forecast critique, grid situation, Saint-Laurent,
+  the orchestrator's decision, what waits for the operator.
 - **Prompts** are stored in Langfuse prompt management (`heatwave-plant-agent-counterfactual`,
   `heatwave-plant-agent-notices`, `heatwave-orchestrator`, `heatwave-orchestrator-review`, `heatwave-judge`); a changed prompt text
   creates a new version at the next run.

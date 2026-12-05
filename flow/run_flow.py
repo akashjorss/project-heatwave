@@ -204,7 +204,7 @@ def agent_call(name, task, payload, keys, tools=None, tool_fn=None, check=None, 
         for rnd in range(max_rounds + 3):
             t0 = time.time()
             use_tools = tools if rnd < max_rounds else None
-            with lf.start_as_current_observation(name=f"Mistral Large · {label or name} · call {rnd + 1}", as_type="generation", model=MODEL,
+            with lf.start_as_current_observation(name=f"Mistral Large · {label or name}", as_type="generation", model=MODEL,
                                                  model_parameters={"max_tokens": MAX_TOKENS, "reasoning_effort": REASON},
                                                  input=msgs if rnd == 0 else msgs[-2:], prompt=PROMPTS.get(prompt_key)) as g:
                 resp = _complete(msgs, tools=use_tools, json_mode=use_tools is None)
@@ -230,6 +230,8 @@ def agent_call(name, task, payload, keys, tools=None, tool_fn=None, check=None, 
                         except Exception as e:
                             res = {"error": str(e)}
                         tsp.update(output=res)
+                        if isinstance(res, dict) and res.get("applied") and "factor" in res:  # the forecast was changed: make it stand out
+                            tsp.update(level="WARNING", status_message=f"Timestral demand forecast for {res['date']} multiplied by {res['factor']}")
                     with LOCK:
                         STATS["tool_calls"] += 1
                     numbers_in(res, allowed)
@@ -476,7 +478,7 @@ def score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline,
     return out_scores
 
 
-def plant_agent_sl(c, asof, limit_c, derogations, flow_factor=1.0, tag="3 · Plant agent · Saint-Laurent", current_plan=None, ctx=None):
+def plant_agent_sl(c, asof, limit_c, derogations, flow_factor=1.0, tag="Plant agent · Saint-Laurent", current_plan=None, ctx=None):
     """Saint-Laurent plant agent with the counterfactual tool. Returns the report dict."""
     fr = sl_frame(c, flow_factor)
     if current_plan:  # the plan decided earlier (for example under the standard rule) is the baseline to revise
@@ -536,8 +538,8 @@ def plant_agent_sl(c, asof, limit_c, derogations, flow_factor=1.0, tag="3 · Pla
     with lf.start_as_current_observation(name=tag, as_type="agent", input=payload, **({"trace_context": ctx} if ctx else {})) as ag:
         out, u, tool_log, problem = agent_call("plant_agent", PLANT_TASK_SIM.format(name=SL["name"]), payload,
                                                ["decision", "summary", "key_risks"], tools=SIM_TOOL, tool_fn=tool_fn, check=check,
-                                               prompt_key="plant_agent_counterfactual", label="Saint-Laurent plant agent",
-                                               tool_namer=lambda n, a_: f"Tool · simulate_power_change · {a_.get('power_pct')}% from hour {a_.get('start_hour_offset')}")
+                                               prompt_key="plant_agent_counterfactual", label="plant agent",
+                                               tool_namer=None)
         d = out["decision"]
         pct, off = float(d.get("power_pct", 100)), int(d.get("start_hour_offset", 1))
         corrected = False
@@ -608,11 +610,11 @@ def plant_agent_notice(cand, plant_row, asof, derogation=None, ctx=None):
                                                                 "constraint_lasts_until_utc", "lead_hours", "environmental_notices")},
                "decision_by_code": decision}
     short = cand["plant_name"].replace("CNPE ", "")
-    with lf.start_as_current_observation(name=("5 · Plant agent · " if under else "3 · Plant agent · ") + short + (" (re-plans under derogation)" if under else ""),
+    with lf.start_as_current_observation(name="Plant agent · " + short + (" (re-plans under derogation)" if under else ""),
                                          as_type="agent", input=payload, **({"trace_context": ctx} if ctx else {})) as ag:
         out, u, _, problem = agent_call("plant_agent", PLANT_TASK_NOTICE.format(name=cand["plant_name"]), payload,
                                         ["summary", "derogation_case", "key_risks"], prompt_key="plant_agent_notices",
-                                        label=f"{short} plant agent")
+                                        label="plant agent")
         report = {"plant_key": pk, "plant_name": cand["plant_name"],
                   "mode": "UNDER_DEROGATION" if under else "ENVIRONMENTAL_CONSTRAINT",
                   "active_remit_notices": sorted({n["identifiant"] for n in plant_row["notices"]}),
@@ -652,12 +654,46 @@ def trace_url(trace_id):
         return None
 
 
+def review_table(review):
+    """One row per corrected day: what the orchestrator changed and, known afterwards, how it compares with actual demand."""
+    rows = []
+    for a in review["corrections"]:
+        h = review["hindsight"].get(a["date"], {})
+        rows.append({"date": a["date"], "factor": a["factor"], "reason": a["reason"], "hours_corrected": a["hours_corrected"],
+                     "peak_q50_before_mw": a["day_peak_q50_mw_before"], "peak_q50_after_mw": a["day_peak_q50_mw_after"],
+                     "known_afterwards": {"actual_peak_mw": h.get("actual_peak_mw"), "mean_error_before_mw": h.get("mae_before_mw"),
+                                          "mean_error_after_mw": h.get("mae_after_mw")}})
+    return rows
+
+
+def review_verdict(review):
+    """One plain sentence on the forecast review, built by code from the applied corrections."""
+    cs = review["corrections"]
+    if not cs:
+        return "The orchestrator checked the calendar and found no public holiday or bridge day to correct: the Timestral demand forecast is used as it is."
+    cal = {d["date"]: d for d in review["calendar"]}
+    parts = []
+    for a in cs:
+        d = cal.get(a["date"], {})
+        why = d.get("public_holiday") or ("bridge day" if d.get("day_type") == "bridge_day" else d.get("day_type", "special day"))
+        h = review["hindsight"].get(a["date"], {})
+        after = (f"; checked afterwards, the mean error fell from {h['mae_before_mw']} to {h['mae_after_mw']} MW" if h and h["mae_after_mw"] < h["mae_before_mw"]
+                 else (f"; checked afterwards, the mean error went from {h['mae_before_mw']} to {h['mae_after_mw']} MW" if h else ""))
+        parts.append(f"{a['date']} ({why}): demand multiplied by {a['factor']}, peak {a['day_peak_q50_mw_before']} to {a['day_peak_q50_mw_after']} MW{after}")
+    return "Timestral does not know the French calendar and forecast too high. The orchestrator corrected " + " | ".join(parts) + "."
+
+
 def attrs(extra_tags=()):
     return propagate_attributes(session_id=SESSION, tags=TAGS + list(extra_tags), metadata={"flow": "flow/run_flow.py", "model": MODEL})
 
 
 def cycle(c):
-    with attrs(["decision-cycle"]):
+    tags = ["decision-cycle"]
+    if c.get("_review"):
+        days = sorted({(pd.Timestamp(c["as_of_utc"]) + pd.Timedelta(hours=h)).tz_convert("Europe/Paris").date().isoformat() for h in (0, 24, 48, 71)})
+        if FR.get_calendar(days[0], len(days))["special_days"]:
+            tags.append("public-holiday-in-horizon")
+    with attrs(tags):
         return _cycle(c)
 
 
@@ -696,7 +732,7 @@ def _cycle(c):
             rin = {"as_of_utc": iso(asof), "forecast_model": FC["meta"]["model"], "demand_forecast_by_local_day": rv.horizon_days(),
                    "tension_now": {k: tens[k] for k in ("level", "peak_demand_q90_mw", "published_day_ahead_peak_eur_mwh")},
                    "tension_thresholds": tens["thresholds"], "note": "Dates are local Paris dates. Demand is national load in MW."}
-            with lf.start_as_current_observation(name="2 · Orchestrator reviews the Timestral demand forecast", as_type="agent", input=rin) as ag:
+            with lf.start_as_current_observation(name="2 · Orchestrator criticises the Timestral demand forecast", as_type="agent", input=rin) as ag:
                 def rcheck(obj, log):
                     cs = obj.get("corrections")
                     if not isinstance(cs, list):
@@ -713,15 +749,13 @@ def _cycle(c):
                     return None
 
                 def rname(n, a_):
-                    if n == "get_calendar":
-                        return f"Tool · get_calendar · {a_.get('days')} days from {a_.get('start_date')}"
-                    if n == "get_day_type_effect":
-                        return f"Tool · get_day_type_effect · past days like {a_.get('date')}"
-                    return f"Tool · apply_demand_correction · {a_.get('date')} x {a_.get('factor')}"
+                    if n == "apply_demand_correction":
+                        return f"Tool · apply_demand_correction · {a_.get('date')} x {a_.get('factor')}"
+                    return f"Tool · {n}"
 
                 out, u, rlog, problem = agent_call("orchestrator_review", FR.REVIEW_TASK, rin, ["forecast_review", "corrections", "confidence"],
                                                    tools=FR.REVIEW_TOOLS, tool_fn=rv.tool, check=rcheck, prompt_key="orchestrator_review",
-                                                   label="orchestrator, forecast review", tool_namer=rname)
+                                                   label="orchestrator as forecast critic", tool_namer=rname)
                 add(u, problem, "orchestrator.forecast_review")
                 before_level = tens["level"]
                 tens, demand, prices, t_peak = SIT.tension(asof, c)   # recomputed on the corrected forecast
@@ -732,13 +766,22 @@ def _cycle(c):
                           "calendar": FR.get_calendar(rv.local_dates[0], len(set(rv.local_dates)))["days"],
                           "demand_before_review": dict({"t_idx": c["national_demand_mw"]["t_idx"]}, **rv.before),
                           "tension_before_review": before_level, "tension_after_review": tens["level"], "hindsight": rv.hindsight()}
-                ag.update(output={"summary": out["forecast_review"], "corrections_applied": rv.applied, "tension_before": before_level,
-                                  "tension_after": tens["level"], "checked_afterwards_against_actual_demand": review["hindsight"]})
+                review["verdict"] = verdict = review_verdict(review)
+                ag.update(output={"verdict": verdict, "critique": out["forecast_review"], "corrections": review_table(review),
+                                  "tension_before": before_level, "tension_after": tens["level"]})
+                if rv.applied:
+                    ag.update(name="2 · Orchestrator criticises the Timestral demand forecast: CORRECTED " + ", ".join(
+                                  f"{pd.Timestamp(a['date']):%d %b} x {a['factor']}" for a in rv.applied),
+                              level="WARNING", status_message=verdict)
+                else:
+                    ag.update(name="2 · Orchestrator criticises the Timestral demand forecast: nothing to correct")
         rows = {p["plant_key"]: p for p in nat["plants"]}
         limit = SL["regulation"]["max_daily_mean_heating_c"]
 
-        # plant agents, one per plant in scope (run in parallel)
-        ctx = {"trace_id": lf.get_current_trace_id(), "parent_span_id": lf.get_current_observation_id()}
+        # plant agents, one per plant in scope (run in parallel), grouped under one step of the trace
+        group = lf.start_observation(name="3 · Plant agents report (one per plant, same agent)", as_type="span",
+                                     input={"plants": ["saint_laurent"] + [k["plant_key"] for k in cands if k["plant_key"] != "saint_laurent"]})
+        ctx = {"trace_id": group.trace_id, "parent_span_id": group.id}
 
         def run_sl():
             with attrs(["decision-cycle"]):
@@ -759,6 +802,8 @@ def _cycle(c):
             reports[pk] = rep
             add(u, problem, f"plant_agent.{pk}")
         rep = reports["saint_laurent"]
+        group.update(output={pk: (rp.get("decision") or {}).get("action") or rp.get("summary") for pk, rp in reports.items()})
+        group.end()
 
         # other plants with published non-environmental outages: code rows, no agent
         others = []
@@ -918,7 +963,19 @@ def _cycle(c):
                   "blocking_issues": problems, "deterministic_checks": checks, "source": "automatic checks by code (no language model)"}
         lat = round((time.time() - t_start) * 1000)
         scores = score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline, warnings, review)
-        root.update(output={"headline": headline, "risk_level": rl, "tension": tens["level"], "derogation_requests": [q["plant_key"] for q in requests]},
+        what = ([f"Timestral corrected on {len(review['corrections'])} day" + ("s" if len(review["corrections"]) > 1 else "")]
+                if review and review["corrections"] else [])
+        what.append(f"{len(requests)} derogation request" + ("s" if len(requests) > 1 else "") if requests else "no derogation request")
+        root.update(name=f"Decision cycle · {asof:%d %b %Y} · " + " · ".join(what),
+                    output={"1_forecast_critique": review["verdict"] if review else "not run in this cycle",
+                            "2_grid_situation": f"tension {tens['level']}: forecast q90 demand peak {tens['peak_demand_q90_mw']} MW, published day-ahead "
+                                                f"peak price {tens['published_day_ahead_peak_eur_mwh']} EUR/MWh, "
+                                                f"{tens['environmental_offline_at_peak_mw']} MW of nuclear offline for environmental reasons at the peak",
+                            "3_saint_laurent": f"{rep['decision']['action']} at {rep['decision']['power_pct']} percent",
+                            "4_orchestrator_decision": headline,
+                            "5_waiting_for": (f"operator approval of {len(requests)} ASN derogation request(s): " + ", ".join(q["plant_key"] for q in requests))
+                                             if requests else "nothing",
+                            "risk_level": rl},
                     metadata={"plant_keys": list(reports) + [o["plant_key"] for o in others], "hitl_status": "pending", "total_latency_ms": lat,
                               "tension": tens["level"], "risk_level": rl, "input_tokens": tok["in"], "output_tokens": tok["out"]})
 

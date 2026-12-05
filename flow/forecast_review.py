@@ -122,6 +122,9 @@ def get_day_type_effect(target_date, asof):
 
 
 # ------------------------------------------------------------------ correction of the forecast
+MIN_HOURS = 12  # a day ratio is applied only when at least half of that local day is in the horizon
+
+
 class Review:
     """State of one forecast review: the cycle's demand forecast, the evidence gathered, the corrections applied."""
 
@@ -172,6 +175,9 @@ class Review:
             return {"applied": False, "error": f"{d} is already corrected"}
         dem = self.c["national_demand_mw"]
         idx = [i for i, x in enumerate(self.local_dates) if x == d]
+        if len(idx) < MIN_HOURS:
+            return {"applied": False, "error": (f"only {len(idx)} hours of {d} are in the forecast horizon; the day ratio is measured on whole "
+                                                f"days and does not hold for a few night hours. Leave this day as it is; a later cycle will see it in full.")}
         b50, b90 = max(dem["q50"][i] for i in idx), max(dem["q90"][i] for i in idx)
         tens_before = SIT.tension(self.asof, self.c)[0]
         for k in ("q10", "q50", "q90"):
@@ -234,7 +240,7 @@ REVIEW_TASK = (
     "normal working day, which is too high. Step 1: call get_calendar for the days of the horizon. Step 2: for every public holiday or "
     "bridge day, call get_day_type_effect to see how demand behaved on such days in the past. Step 3: if the evidence supports it, call "
     "apply_demand_correction for that day with a factor inside the supported range (use the median daily mean ratio unless you have a "
-    "reason not to). If the calendar shows no special day, correct nothing. Then write `forecast_review` (2 to 3 sentences: what is "
+    "reason not to). Correct a day only if at least 12 of its hours are in the horizon (see hours_in_horizon): the ratio is measured on whole days and does not hold for a few night hours. If the calendar shows no special day, correct nothing. Then write `forecast_review` (2 to 3 sentences: what is "
     "wrong with the forecast and why, or that nothing is wrong), `corrections` (list of objects with date, factor and reason, exactly "
     "the corrections you applied; empty list if none) and `confidence` (low, medium or high, with the evidence count in mind).")
 
