@@ -113,6 +113,23 @@ All sources below are real public French datasets verified live **without API ke
   - Hourly/15-min Day-Ahead prices (`EUR/MWh`, verified for 2022, 2025, 2026 & live today; cache responses due to low rate limits): [`api.energy-charts.info/price?bzn=FR`](https://api.energy-charts.info/price?bzn=FR&start=2022-07-01&end=2022-07-31)
   - Hourly generation mix by source (including 2025–2026): [`api.energy-charts.info/public_power?country=fr`](https://api.energy-charts.info/public_power?country=fr&start=2025-07-01&end=2025-07-05)
 
+### Plant-by-plant forecasting coverage
+
+Electricity demand, EPEX SPOT prices, weather forecasts, and EDF REMIT notices are available **up to live today (`2026-12-05`)** for all plants. Thermal river-risk forecasting depends on Hub’Eau water temperature coverage:
+
+| Tier | Plant (River) | Hub’Eau Water Temp Station | Temp Coverage Through | Hub’Eau Flow `Q` Station | Best Heatwave Windows |
+| --- | --- | --- | --- | --- | --- |
+| **Tier 1 (main river)** | **Saint-Laurent** (Loire) | `04051850` Loire à Muides-sur-Loire | **2026-10-16** | `K435001010` (**LIVE**) | 2022–2026 |
+| **Tier 1 (main river)** | **Tricastin** (Rhône) | `06121500` Rhône à Roquemaure | **2026-03-26** | `V453001002` (**LIVE**) | 2022–2025 |
+| **Tier 1 (main river)** | **Golfech** (Garonne) | `05152000` Garonne à St-Aignan (`05154250` Bourret) | **2024-03-16** | `O614001001` (**LIVE**) | 2022–2023 |
+| **Tier 2 (tributary proxy)** | **Bugey** (Rhône) | `06800000` / `06069650` (Ain `06092000` in 2022) | **2026-09-10** | `V163002002` (**LIVE**) | 2022–2026 |
+| **Tier 2 (tributary proxy)** | **Cruas** (Rhône) | `06594900` La Baume / `06117220` Le Lez | **2026-03 to 07** | `V401001002` (**LIVE**) | 2022–2026 |
+| **Tier 2 (tributary proxy)** | **Belleville** (Loire) | `04068550` Petite Sauldre | **2026-09-22** | `K408001001` (**LIVE**) | 2022–2026 |
+| **Tier 2 (tributary proxy)** | **Dampierre** (Loire) | `04049625` Bec d’Able / `03057000` Ouanne | **2026-09-26** | `K418001010` (**LIVE**) | 2022–2026 |
+| **Tier 2 (tributary proxy)** | **Chinon** (Loire) | `04072150` La Roumer | **Summer 2026** | `K683002001` (**LIVE**) | 2022–2026 |
+| **Tier 2 (tributary proxy)** | **Civaux** (Vienne) | `04096430` L’Anglin | **2026-09-24** | `L140061001` (**LIVE**) | 2022–2026 |
+| **Tier 3 (flow/EDF only)** | **Saint-Alban**, **Chooz**, **Cattenom**, **Nogent** | No recent main-river temp (ended 2010–2019) | Historical only | Live on Rhône/Meuse/Moselle (`V303002002`, `B700001002`, `A793061002`) | Grid/outage/flow only |
+
 ## Credentials
 
 | Service | What we need |
