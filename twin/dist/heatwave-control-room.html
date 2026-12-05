@@ -150,6 +150,10 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 .mini { display: flex; gap: 8px; margin-top: 8px; } .mini button { background: rgba(233, 238, 244, .08); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }
 .mini button.primary { background: #e9eef4; color: #0b0f14; border-color: #e9eef4; }
 .stat { font-size: 11.5px; color: var(--text-3); }
+.reqs { margin: 4px 0 12px; } .reqt { font-size: 11px; font-weight: 650; letter-spacing: .5px; text-transform: uppercase; color: var(--text-2); margin-bottom: 6px; }
+.req { border: 1px solid rgba(238, 138, 58, .5); background: rgba(238, 138, 58, .08); border-radius: 10px; padding: 9px 11px; margin-bottom: 7px; } .req.done { border-color: var(--line); background: rgba(233, 238, 244, .04); }
+.reqh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .reqh b { font-size: 13.5px; color: var(--text-1); } .reqh span { font-size: 11.5px; color: var(--text-3); }
+.reqn { margin: 3px 0 4px; color: var(--text-2); } .reqw { margin: 4px 0; color: var(--text-2); } .req a { color: var(--accent); cursor: pointer; }
 
 #bCopilot { background: rgba(108, 178, 255, .16); border: 1px solid rgba(108, 178, 255, .45); color: #cfe4ff; border-radius: 9px; padding: 6px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 #bCopilot:hover { background: rgba(108, 178, 255, .28); }
@@ -1197,7 +1201,12 @@ const plantName = (k) => { const p = plantOf(k); return p ? p.name : String(k ||
 const isPublished = (a) => /PUBLISHED|FOLLOW/i.test(a.action || '');
 const actionsOf = (c) => ((c && c.prescription && c.prescription.plant_actions) || []);
 const siteAction = (c, re) => actionsOf(c).find((a) => re.test(a.plant_key || '')) || null;
-const needsApproval = (c) => actionsOf(c).some((a) => !isKeep(a) && !isPublished(a));
+const requestsOf = (c) => ((c && c.prescription && c.prescription.derogation_requests) || []);
+const isRequest = (a) => /REQUEST|DEROGATION/i.test(a.action || '');
+const pendingOf = (c) => requestsOf(c).filter((r) => !S.decisions[r.request_id]);
+const needsApproval = (c) => requestsOf(c).length > 0 || actionsOf(c).some((a) => !isKeep(a) && !isPublished(a) && !isRequest(a));
+const mwOf = (r) => r.returns_mw_at_demand_peak ?? r.recoverable_mw_at_demand_peak ?? r.recoverable_mw;
+const mwMax = (r) => r.max_returns_mw_72h ?? r.recoverable_mw;
 const actLine = (a) => `${actWords(a.action)}${!isKeep(a) && a.recommended_power_pct != null ? ', ' + fmt(a.recommended_power_pct) + '% of full output' : ''}`;
 const fold = (id, title, summary, body, cls = '') => `<div class="fold ${cls}${S.open[id] ? ' open' : ''}" data-f="${id}"><div class="foldh"><b>${title}</b><span>${summary}</span></div><div class="foldb">${body}</div></div>`;
 function wireFolds(root) { for (const el of root.querySelectorAll('.foldh')) el.onclick = () => { const id = el.parentNode.dataset.f; S.open[id] = !S.open[id]; S.key = null; S.auKey = null; }; }
@@ -1228,10 +1237,20 @@ function renderAudit(i) {
   body.innerHTML = list.length ? list.map((c) => {
     const rx = c.prescription || {}, nc = rx.national_context || {}, acts = actionsOf(c), crit = c.critic || {}, id = idOf(c), dec = S.decisions[id], need = needsApproval(c);
     const red = acts.filter((a) => !isKeep(a)).length, risk = RISK[c.risk_level] ? c.risk_level : 'normal';
-    const sum = need ? (dec ? (dec.status === 'approved' ? 'approved' : 'rejected') : 'needs your approval') : red ? `${red} site${red > 1 ? 's' : ''} reduced by notice` : 'no change';
+    const reqs = requestsOf(c), pend = pendingOf(c).length, ten = c.tension || null;
+    const sum = reqs.length ? (pend ? `${pend} derogation request${pend > 1 ? 's' : ''} to approve` : `${reqs.length} request${reqs.length > 1 ? 's' : ''} decided`) : need ? (dec ? (dec.status === 'approved' ? 'approved' : 'rejected') : 'needs your approval') : red ? `${red} site${red > 1 ? 's' : ''} reduced by notice` : 'no change';
+    const dtu = (x) => (/^\d{4}-/.test(String(x)) ? new Date(x).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : esc(x));
+    const reqHtml = reqs.map((r) => { const d = S.decisions[r.request_id], br = (c.branches || {})[r.request_id], out = d && br ? (d.status === 'approved' ? br.if_approved : br.if_rejected) : null;
+      return `<div class="req${d ? ' done' : ''}"><div class="reqh"><b>${esc(plantName(r.plant_key))}</b><span>${(r.units || []).map(esc).join(', ')}</span></div>
+        <div class="reqn">Would return <em>${fmt(mwOf(r))} MW</em> at the demand peak${mwMax(r) != null && mwMax(r) !== mwOf(r) ? ', up to ' + fmt(mwMax(r)) + ' MW within 72 h' : ''}. From ${dtu(r.from_utc)}${r.until_utc ? ' until ' + dtu(r.until_utc) : ''}.</div>
+        ${S.open['r' + r.request_id] ? `<div class="reqw">${esc(r.rationale || '')}</div>` : `<a data-why="r${esc(r.request_id)}">Why</a>`}
+        ${d ? `<div class="stat"><b style="color:var(--text-1)">${d.status === 'approved' ? 'Approved' : 'Rejected'}</b> by the duty officer, ${esc(d.at)}. <a data-undo="${esc(r.request_id)}">Undo</a>${out ? `<br>${esc(out.headline || '')}` : ''}</div>` : `<div class="mini"><button class="primary" data-ok="${esc(r.request_id)}">Approve</button><button data-no="${esc(r.request_id)}">Reject</button></div>`}</div>`; }).join('');
+    const tenLine = ten ? `<span>Grid tension</span><span>${esc(String(ten.level || '').replace(/^./, (x) => x.toUpperCase()))}</span>` : '';
+    const aps = c.approval_summary && c.approval_summary.if_all_approved;
     const sites = acts.slice().sort((x, y) => (isKeep(x) ? 1 : 0) - (isKeep(y) ? 1 : 0)).map((a) => `<div class="site"><b>${esc(plantName(a.plant_key))}</b>: <span class="w">${esc(actLine(a))}</span>${a.rationale ? '<br>' + esc(a.rationale) : ''}</div>`).join('');
     const b = `<p>${esc(c.headline || '')}</p>
-      <div class="kv"><span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
+      ${reqs.length ? `<div class="reqs"><div class="reqt">Derogation requests to the nuclear safety authority (ASN)</div>${reqHtml}${aps ? `<div class="stat">If all are approved: ${fmt(aps.returns_mw_at_demand_peak)} MW back at the demand peak; offline for environmental constraints at the peak goes from ${fmt(aps.environmental_offline_at_peak_mw_before)} to ${fmt(aps.environmental_offline_at_peak_mw_after)} MW.</div>` : ''}</div>` : ''}
+      <div class="kv">${tenLine}<span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
         <span>Nuclear offline (EDF notices)</span><span>${gw(nc.offline_nuclear_remit_mw)} GW</span>
         ${nc.offline_environmental_remit_mw != null ? `<span>of which environmental constraints</span><span>${gw(nc.offline_environmental_remit_mw)} GW</span>` : ''}
         ${nc.day_ahead_price_published && nc.day_ahead_price_published.peak_eur_mwh != null ? `<span>Day-ahead price, peak (published)</span><span>${fmt(nc.day_ahead_price_published.peak_eur_mwh)} €/MWh</span>` : ''}</div>
@@ -1239,7 +1258,7 @@ function renderAudit(i) {
       ${fold('c' + c.t_idx + 'k', 'Checks', (crit.warnings || []).length + ' warning' + ((crit.warnings || []).length === 1 ? '' : 's'), '<ul>' + ((crit.warnings || []).map((w) => `<li>${esc(w)}</li>`).join('') || '<li>No warnings.</li>') + '</ul>')}
       ${fold('c' + c.t_idx + 't', 'Trade-off', '', `<p>${esc(rx.tradeoff_summary || '')}</p>`)}
       ${fold('c' + c.t_idx + 'a', 'Audit trail', c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}`)}
-      ${need ? (dec ? `<div class="stat">${dec.status === 'approved' ? 'Approved' : 'Rejected'} by the duty officer, ${esc(dec.at)}. <a data-undo="${esc(id)}">Undo</a></div>` : `<div class="mini"><button class="primary" data-ok="${esc(id)}">Approve</button><button data-no="${esc(id)}">Reject</button></div>`) : '<div class="stat">Logged automatically: no new change to plant output was requested, so no approval is needed.</div>'}`;
+      ${reqs.length ? '' : need ? (dec ? `<div class="stat">${dec.status === 'approved' ? 'Approved' : 'Rejected'} by the duty officer, ${esc(dec.at)}. <a data-undo="${esc(id)}">Undo</a></div>` : `<div class="mini"><button class="primary" data-ok="${esc(id)}">Approve</button><button data-no="${esc(id)}">Reject</button></div>`) : '<div class="stat">Logged automatically: no new change to plant output was requested, so no approval is needed.</div>'}`;
     return fold('c' + c.t_idx, `<i class="rd" style="display:inline-block;background:${RISK[risk]};margin-right:8px"></i>${when(new Date(c.as_of_utc))}${c === cur ? '<i class="tagnow" style="font-style:normal">CURRENT</i>' : ''}`, sum, b, 'cyc' + (c === cur ? ' now' : ''));
   }).join('') : '<p class="stat" style="padding:14px 0">No decision cycle yet at this point of the replay.</p>';
   wireFolds(body);
@@ -1247,10 +1266,11 @@ function renderAudit(i) {
   for (const el of body.querySelectorAll('[data-ok]')) el.onclick = () => decide(el.dataset.ok, 'approved');
   for (const el of body.querySelectorAll('[data-no]')) el.onclick = () => decide(el.dataset.no, 'rejected');
   for (const el of body.querySelectorAll('[data-undo]')) el.onclick = () => { delete S.decisions[el.dataset.undo]; save(); S.auKey = null; };
+  for (const el of body.querySelectorAll('[data-why]')) el.onclick = () => { S.open[el.dataset.why] = true; S.auKey = null; };
 }
 function renderStatus(i) {
   const c = cycleAt(D.adv, i), risk = c && RISK[c.risk_level] ? c.risk_level : 'normal';
-  const pend = D.adv ? D.adv.cycles.filter((x) => x.t_idx <= i && needsApproval(x) && !S.decisions[idOf(x)]).length : 0;
+  const pend = c ? (requestsOf(c).length ? pendingOf(c).length : (needsApproval(c) && !S.decisions[idOf(c)] ? 1 : 0)) : 0;
   $('auditDot').style.background = c ? RISK[risk] : RISK.normal; $('auditWord').textContent = c ? RISK_WORD[risk] + (pend ? ` · ${pend} to approve` : '') : 'No cycle yet';
 }
 
@@ -1343,9 +1363,11 @@ function drawChart(i) {
   if (cf) { c.strokeStyle = T.simulated; c.lineWidth = 2.2; c.setLineDash([2, 4]); c.lineCap = 'round'; pathOf(c, f.X, Y, ser.t_idx, cf); c.stroke(); c.setLineDash([]); c.lineCap = 'butt'; }
   c.strokeStyle = RISK.critical; c.lineWidth = 1.8; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v == null) continue; st ? c.lineTo(f.X(t), Y(v)) : c.moveTo(f.X(t), Y(v)); st = true; }
   if (limFut) for (let j = 0; j < ser.t_idx.length; j++) { st ? c.lineTo(f.X(ser.t_idx[j]), Y(limFut[j])) : c.moveTo(f.X(ser.t_idx[j]), Y(limFut[j])); st = true; } c.stroke();
+  const acyc = cycleAt(D.adv, i), srep = acyc && (acyc.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || '')), cv = srep && srep.curves, agentDiff = cv && cv.decision && cv.baseline && cv.decision.power_mw.some((v, j) => Math.abs(v - cv.baseline.power_mw[j]) > 5);
+  if (agentDiff) { c.strokeStyle = '#7fe0b0'; c.lineWidth = 2.2; c.setLineDash([8, 3, 2, 3]); pathOf(c, f.X, Y, cv.decision.t_idx, cv.decision.downstream_temp_q50_c); c.stroke(); c.setLineDash([]); }
   measured(f, Y, arr, i); c.restore(); nowLine(f, i);
   { const m = 1 - heat(i, what); c.font = `600 12px ${FONT}`; c.textAlign = 'right'; c.fillStyle = m < 0 ? RISK.critical : m < 0.15 ? RISK.warning : T.ink; c.fillText(m >= 0 ? `now ${m.toFixed(2)} °C below the limit` : `now ${(-m).toFixed(2)} °C over the limit`, f.L + f.w, 9); }
-  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `with the plant at ${Math.round(what * 100)}%`, [2, 4]]] : []), [RISK.critical, wide ? 'highest allowed (upstream + 1.0 °C)' : 'highest allowed']]);
+  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `with the plant at ${Math.round(what * 100)}%`, [2, 4]]] : []), ...(agentDiff ? [['#7fe0b0', 'as the agent recommends', [8, 3, 2, 3]]] : []), [RISK.critical, wide ? 'highest allowed (upstream + 1.0 °C)' : 'highest allowed']]);
 }
 function drawFlow(i) {
   if (S.view !== 'twin') return; const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
