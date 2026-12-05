@@ -1,6 +1,6 @@
 # Database, model API, and tracing
 clickhouse-connect
-mistralai
+mistralai>=3.11,<4
 langfuse>=5,<6
 
 # Public data ingestion and configuration
