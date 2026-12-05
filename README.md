@@ -2,6 +2,33 @@
 
 Mistral × ClickHouse hackathon project (*Ahead of Time — Forecast, then prescribe*). Replay a French heatwave causally, forecast the next 24–48 hours of electricity demand and river temperatures with Timestral, detect when peak demand coincides with thermal nuclear generation constraints, and prescribe actionable operator decisions with human-in-the-loop approval.
 
+## Open the demo
+
+The demo is the "Heatwave control room" dashboard in `twin/`. It replays 14 June to 18 July 2026 as if live.
+
+**Quickest, nothing to install.** Open `twin/dist/heatwave-control-room.html` in Chrome or Safari (double-click the file). Everything runs offline except the Copilotstral chat and the recording of approvals.
+
+**Full demo, with Copilotstral.** From the repository root:
+
+```bash
+python3 twin/server.py
+```
+
+Then open `http://127.0.0.1:8777/`. The server needs only Python 3. Copilotstral needs `MISTRAL_API_KEY` in the `.env` file at the repository root. Recording an approval into the agent flow needs the virtual environment from "Python setup" below.
+
+**What to show.**
+
+1. The France map opens first. Space plays or pauses; drag the dotted line under the chart to move in time.
+2. Go straight to a key moment by adding one of these to the address:
+   - `?i=250`: 24 June, heatwave, derogation requests waiting for approval.
+   - `?i=372`: 29 June, the Saint-Laurent agent corrects the river flow forecast.
+   - `?i=710`: 13 July, the orchestrator lowers the demand forecast for the Bastille Day bridge and holiday.
+3. Bottom right, "What the orchestrator did" lists its four steps for the current day. "Review requests" opens the agent log, where each derogation request has Approve and Reject.
+4. "Copilotstral" in the top bar answers questions about what is on screen.
+5. Click Saint-Laurent on the map (centre of France, on the Loire; hovering it says so) to open the 3D plant view with its temperature and flow charts. Move the "What if" slider to see the effect of a lower output. Escape goes back to France.
+
+Details and data notes: [`twin/README.md`](twin/README.md). Spoken script: [`docs/demo_script.md`](docs/demo_script.md).
+
 ## Python setup
 
 Use Python 3.11 and Git. From the repository root, create a virtual environment and install the dependencies.
