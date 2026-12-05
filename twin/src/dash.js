@@ -454,6 +454,32 @@ const flowReview = (c) => (c && c.flow_forecast_review) || null;
 const flowShift = (fr) => (fr && fr.correction && fr.correction.shift_pct != null ? fr.correction.shift_pct : null);
 const shiftWords = (p) => `${p < 0 ? 'lowered' : 'raised'} ${Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0).replace(/\.0$/, '')}%`;
 
+// ------------------------------------------------------------------ live agent run (real Mistral calls now, traced in Langfuse as they happen)
+const LIVE = { st: { state: 'idle' }, timer: null };
+const LIVE_API = location.protocol.startsWith('http') ? '/api/live' : 'http://127.0.0.1:8777/api/live';
+function liveHtml() {
+  const s = LIVE.st, link = s.trace_url || s.session_url;
+  if (s.state === 'running') return `<span class="lv on"><i></i>Agents running live for ${esc(s.date)}: ${s.elapsed_s} s</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Watch in Langfuse</a>` : ''}`;
+  if (s.state === 'done') return `<span class="lv">Live run finished in ${s.elapsed_s} s</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Open the trace in Langfuse</a>` : ''}<button id="orRun" class="sec">Run again</button>`;
+  if (s.state === 'failed') return `<span class="lv" style="color:var(--risk-critical)">Live run failed${s.log && s.log.length ? ': ' + esc(s.log[s.log.length - 1].slice(0, 80)) : ''}</span><button id="orRun" class="sec">Retry</button>`;
+  if (s.state === 'offline') return '<span class="lv">Live runs need the local server (python3 twin/server.py)</span>';
+  return '<span class="lv">Saved run shown.</span><button id="orRun" class="sec">Run the agents live now</button>';
+}
+async function livePoll() {
+  try { LIVE.st = await (await fetch(LIVE_API)).json(); } catch (e) { LIVE.st = { state: 'offline' }; }
+  const box = $('orLive'); if (box) { box.innerHTML = liveHtml(); wireLive(); }
+  if (LIVE.st.state !== 'running' && LIVE.timer) { clearInterval(LIVE.timer); LIVE.timer = null; }
+}
+function wireLive() {
+  const b = $('orRun'); if (!b) return;
+  b.onclick = async () => {
+    const c = cycleAt(D.adv, tw().cur.i); if (!c) return;
+    try { LIVE.st = await (await fetch(LIVE_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: c.as_of_utc.slice(0, 10) }) })).json(); } catch (e) { LIVE.st = { state: 'offline' }; }
+    const box = $('orLive'); if (box) { box.innerHTML = liveHtml(); wireLive(); }
+    if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000);
+  };
+}
+
 // ------------------------------------------------------------------ orchestrator strip (map view)
 function renderOrch(i) {
   const box = $('orch'); if (!box) return;
@@ -472,8 +498,9 @@ function renderOrch(i) {
     <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
     <div class="ost ${env.length || fsh != null ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}${s3b}</span></div>
     <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
+    <div class="orl" id="orLive">${liveHtml()}</div>
     <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
-  $('orOpen').onclick = () => openAudit(true);
+  $('orOpen').onclick = () => openAudit(true); wireLive();
 }
 
 // ------------------------------------------------------------------ charts
@@ -612,6 +639,7 @@ function frame(now) {
   if (q.has('copilot')) { openCopilot(true); if (q.get('copilot').length > 1) ask(q.get('copilot')); }
   $('loading').classList.add('done');
   requestAnimationFrame(frame);
+  livePoll().then(() => { if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000); if (LIVE.st.state === 'offline') LIVE.st = { state: location.protocol.startsWith('http') ? 'idle' : 'offline' }; });
   if (!DATA) setInterval(loadAll, 7000); // helper outputs appear while the page is open
   window.__dash = { D, S, setView, selectPlant };
 })();

@@ -186,7 +186,10 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 .ost span { font-size: 12.5px; line-height: 1.3; color: var(--text-1); } .ost span em { font-style: normal; font-weight: 650; }
 .ost.act i { background: var(--risk-warning); border-color: var(--risk-warning); color: #14110a; } .ost.chg i { background: var(--simulated); border-color: var(--simulated); color: #14110a; }
 .ost.ok i { background: rgba(127, 224, 176, .2); border-color: rgba(127, 224, 176, .6); color: #9fe8c4; }
-.orf { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.orl { margin-top: auto; padding-top: 6px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+.orl a { color: var(--accent); font-weight: 600; } .orl button { background: rgba(233, 238, 244, .1); color: var(--text-1); border: 0; border-radius: 8px; padding: 5px 10px; font-size: 12px; font-weight: 600; }
+.lv.on { color: #9fe8c4; font-weight: 600; } .lv.on i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #7fe0b0; margin-right: 6px; animation: lvb 1s infinite; } @keyframes lvb { 50% { opacity: .25; } }
+.orf { margin-top: 6px; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
 .orf button { background: #e9eef4; color: #0b0f14; border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 650; } .orf button.sec { background: rgba(233, 238, 244, .1); color: var(--text-1); }
 
 body.view-map #chart2 { display: none; }
@@ -1432,6 +1435,32 @@ const flowReview = (c) => (c && c.flow_forecast_review) || null;
 const flowShift = (fr) => (fr && fr.correction && fr.correction.shift_pct != null ? fr.correction.shift_pct : null);
 const shiftWords = (p) => `${p < 0 ? 'lowered' : 'raised'} ${Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0).replace(/\.0$/, '')}%`;
 
+// ------------------------------------------------------------------ live agent run (real Mistral calls now, traced in Langfuse as they happen)
+const LIVE = { st: { state: 'idle' }, timer: null };
+const LIVE_API = location.protocol.startsWith('http') ? '/api/live' : 'http://127.0.0.1:8777/api/live';
+function liveHtml() {
+  const s = LIVE.st, link = s.trace_url || s.session_url;
+  if (s.state === 'running') return `<span class="lv on"><i></i>Agents running live for ${esc(s.date)}: ${s.elapsed_s} s</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Watch in Langfuse</a>` : ''}`;
+  if (s.state === 'done') return `<span class="lv">Live run finished in ${s.elapsed_s} s</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Open the trace in Langfuse</a>` : ''}<button id="orRun" class="sec">Run again</button>`;
+  if (s.state === 'failed') return `<span class="lv" style="color:var(--risk-critical)">Live run failed${s.log && s.log.length ? ': ' + esc(s.log[s.log.length - 1].slice(0, 80)) : ''}</span><button id="orRun" class="sec">Retry</button>`;
+  if (s.state === 'offline') return '<span class="lv">Live runs need the local server (python3 twin/server.py)</span>';
+  return '<span class="lv">Saved run shown.</span><button id="orRun" class="sec">Run the agents live now</button>';
+}
+async function livePoll() {
+  try { LIVE.st = await (await fetch(LIVE_API)).json(); } catch (e) { LIVE.st = { state: 'offline' }; }
+  const box = $('orLive'); if (box) { box.innerHTML = liveHtml(); wireLive(); }
+  if (LIVE.st.state !== 'running' && LIVE.timer) { clearInterval(LIVE.timer); LIVE.timer = null; }
+}
+function wireLive() {
+  const b = $('orRun'); if (!b) return;
+  b.onclick = async () => {
+    const c = cycleAt(D.adv, tw().cur.i); if (!c) return;
+    try { LIVE.st = await (await fetch(LIVE_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: c.as_of_utc.slice(0, 10) }) })).json(); } catch (e) { LIVE.st = { state: 'offline' }; }
+    const box = $('orLive'); if (box) { box.innerHTML = liveHtml(); wireLive(); }
+    if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000);
+  };
+}
+
 // ------------------------------------------------------------------ orchestrator strip (map view)
 function renderOrch(i) {
   const box = $('orch'); if (!box) return;
@@ -1450,8 +1479,9 @@ function renderOrch(i) {
     <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
     <div class="ost ${env.length || fsh != null ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}${s3b}</span></div>
     <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
+    <div class="orl" id="orLive">${liveHtml()}</div>
     <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
-  $('orOpen').onclick = () => openAudit(true);
+  $('orOpen').onclick = () => openAudit(true); wireLive();
 }
 
 // ------------------------------------------------------------------ charts
@@ -1590,6 +1620,7 @@ function frame(now) {
   if (q.has('copilot')) { openCopilot(true); if (q.get('copilot').length > 1) ask(q.get('copilot')); }
   $('loading').classList.add('done');
   requestAnimationFrame(frame);
+  livePoll().then(() => { if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000); if (LIVE.st.state === 'offline') LIVE.st = { state: location.protocol.startsWith('http') ? 'idle' : 'offline' }; });
   if (!DATA) setInterval(loadAll, 7000); // helper outputs appear while the page is open
   window.__dash = { D, S, setView, selectPlant };
 })();

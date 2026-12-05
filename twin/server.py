@@ -44,6 +44,58 @@ def api_key():
     return ""
 
 
+# ---- live agent run: one real decision cycle, traced in Langfuse while it runs
+LIVE = {"proc": None, "session": None, "date": None, "t0": 0.0, "out": None, "log": None}
+
+
+def langfuse_project():
+    try:
+        m = re.search(r"cloud\.langfuse\.com/project/([a-z0-9]+)/", (ROOT / "data" / "advisories.json").read_text()[:200000])
+        return m.group(1) if m else ""
+    except Exception:
+        return ""
+
+
+def live_status():
+    p = LIVE["proc"]
+    if p is None:
+        return {"state": "idle"}
+    rc = p.poll()
+    pid = langfuse_project()
+    st = {"state": "running" if rc is None else ("done" if rc == 0 else "failed"), "date": LIVE["date"], "session": LIVE["session"],
+          "elapsed_s": int(time.time() - LIVE["t0"]) if rc is None else LIVE.get("dur", 0),
+          "session_url": "https://cloud.langfuse.com/project/%s/sessions/%s" % (pid, LIVE["session"]) if pid else ""}
+    if rc is not None and not LIVE.get("dur"):
+        LIVE["dur"] = st["elapsed_s"] = int(time.time() - LIVE["t0"])
+    try:
+        st["log"] = [l for l in Path(LIVE["log"]).read_text(errors="replace").splitlines() if l.strip()][-3:]
+    except Exception:
+        st["log"] = []
+    if rc == 0:
+        try:
+            m = re.search(r'"(?:langfuse_)?trace_id"\s*:\s*"([0-9a-f]{16,})"', Path(LIVE["out"]).read_text())
+            if m and pid:
+                st["trace_url"] = "https://cloud.langfuse.com/project/%s/traces/%s" % (pid, m.group(1))
+        except Exception:
+            pass
+    return st
+
+
+def live_start(date):
+    if not re.fullmatch(r"2026-0[67]-\d\d", date or ""):
+        return {"error": "bad date"}
+    if LIVE["proc"] is not None and LIVE["proc"].poll() is None:
+        return live_status()
+    repo = ROOT.parent
+    py = repo / ".venv" / "bin" / "python"
+    import tempfile
+    d = tempfile.mkdtemp(prefix="heatwave-live-")
+    LIVE.update(session="heatwave-live-" + time.strftime("%Y%m%d-%H%M%S"), date=date, t0=time.time(), out=d + "/advisories_raw.json", log=d + "/run.log", dur=0)
+    cmd = [str(py if py.exists() else sys.executable), str(repo / "flow" / "run_flow.py"), "--pack", "--days", date, "--session", LIVE["session"], "--out", LIVE["out"], "--workers", "6"]
+    LIVE["proc"] = subprocess.Popen(cmd, cwd=str(repo), stdout=open(LIVE["log"], "w"), stderr=subprocess.STDOUT)
+    return live_status()
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=str(ROOT), **k)
@@ -72,6 +124,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/":
             self.send_response(302); self.send_header("Location", "/src/index.html"); self.end_headers(); return
+        if self.path.startswith("/api/live"):
+            return self._json(200, live_status())
         if self.path.startswith("/api/copilot/health"):
             return self._json(200, {"ok": bool(api_key()), "model": MODEL})
         return super().do_GET()
@@ -104,6 +158,12 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith("/api/decision"):
             return self._decision()
+        if self.path.startswith("/api/live"):
+            try:
+                req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")) or 0) or b"{}")
+            except Exception:
+                req = {}
+            return self._json(200, live_start(req.get("date")))
         if not self.path.startswith("/api/copilot"):
             return self._json(404, {"error": "not found"})
         key = api_key()
