@@ -7,7 +7,6 @@ unit conversion, causal timestamp filter, and station fallback to use at any `as
 Used identically by:
   - Mistral Large 4 function-calling tools (`heatwave/tools.py`)
   - MCP Server (`heatwave/mcp_server.py`)
-  - Control Room UI Server (`ui/server.py`)
 """
 
 from __future__ import annotations

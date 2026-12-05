@@ -27,8 +27,8 @@ from heatwave.rules import (
 class PlantSpec:
     """Physical and regulatory parameters for a French river-cooled nuclear power plant.
 
-    Note on UI compatibility: `max_downstream_temp_c` is always a finite float (used as a
-    chart reference line by `ui/js/app.js`), while `has_legal_t_down_cap=False` disables
+    Note: `max_downstream_temp_c` is always a finite float (a chart reference value),
+    while `has_legal_t_down_cap=False` disables
     downstream-temperature legal breach checks on Loire plants whose ASN decrees only cap ΔT.
     """
 

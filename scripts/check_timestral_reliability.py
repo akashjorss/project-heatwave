@@ -72,7 +72,7 @@ def _ffill_bfill(arr: list[float | None]) -> list[float | None]:
 
 
 def export_windows_from_clickhouse(out_path: Path) -> None:
-    from ui.server import ch_query
+    from heatwave.tools import _ch_query as ch_query
 
     bundle: dict[str, Any] = {}
     for wkey, w in WINDOWS.items():

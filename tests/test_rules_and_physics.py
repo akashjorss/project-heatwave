@@ -81,7 +81,7 @@ class RegulatoryRulesAndPhysicsTests(unittest.TestCase):
         self.assertTrue(expected_9.issubset(set(PLANTS.keys())))
         self.assertTrue(expected_9.issubset(set(PLANT_REGISTRY.keys())))
         for pk in expected_9:
-            # UI compatibility invariant: max_downstream_temp_c must be a finite float for ui/js/app.js
+            # Invariant: max_downstream_temp_c stays a finite float (chart reference value)
             self.assertIsInstance(PLANTS[pk].max_downstream_temp_c, float)
             self.assertTrue(PLANT_REGISTRY[pk].physics_calibrated)
 
