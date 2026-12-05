@@ -232,13 +232,14 @@ def weather_params(locations):
     }
 
 
-def weather_rows(http, run=None, locations=WEATHER_LOCATIONS):
+def weather_rows(http, run=None, locations=WEATHER_LOCATIONS, forecast_days=2):
     params = {
         **weather_params(locations), "hourly": ",".join(WEATHER_FIELDS),
-        "models": "ecmwf_ifs", "forecast_days": 2,
+        "models": "ecmwf_ifs", "forecast_days": forecast_days,
     }
     if run:
-        params["run"] = f"{run}T00:00"
+        # A date selects its 00 UTC run; a datetime selects that exact run hour.
+        params["run"] = run.strftime("%Y-%m-%dT%H:%M") if isinstance(run, datetime) else f"{run}T00:00"
     response = request_json(http, OPEN_METEO_ARCHIVE if run else OPEN_METEO_LIVE, params)
     return unpack_weather(
         response, "open_meteo_archived" if run else "open_meteo_live",
