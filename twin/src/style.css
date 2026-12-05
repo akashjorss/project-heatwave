@@ -168,6 +168,20 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 #coSend { background: #e9eef4; color: #0b0f14; border: 0; border-radius: 10px; padding: 0 16px; font-size: 13px; font-weight: 600; }
 #coSend:disabled { opacity: .5; }
 
+/* orchestrator strip: what the agent did in the current cycle, step by step */
+#orch { flex: 0.9 1 0; min-width: 0; padding: 0 2px 0 16px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; overflow: hidden; }
+.orh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.orh b { font-size: 12px; font-weight: 650; } .orh span { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.ost { display: grid; grid-template-columns: 22px 1fr; gap: 0 10px; position: relative; padding-bottom: 9px; }
+.ost i { width: 22px; height: 22px; border-radius: 50%; background: rgba(233, 238, 244, .1); border: 1px solid var(--line); font-style: normal; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; grid-row: 1 / 3; z-index: 1; }
+.ost::before { content: ""; position: absolute; left: 11px; top: 22px; bottom: 0; width: 1px; background: var(--line); } .ost:last-of-type::before { display: none; }
+.ost b { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--text-3); line-height: 1.2; }
+.ost span { font-size: 12.5px; line-height: 1.3; color: var(--text-1); } .ost span em { font-style: normal; font-weight: 650; }
+.ost.act i { background: var(--risk-warning); border-color: var(--risk-warning); color: #14110a; } .ost.chg i { background: var(--simulated); border-color: var(--simulated); color: #14110a; }
+.ost.ok i { background: rgba(127, 224, 176, .2); border-color: rgba(127, 224, 176, .6); color: #9fe8c4; }
+.orf { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.orf button { background: #e9eef4; color: #0b0f14; border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 650; } .orf button.sec { background: rgba(233, 238, 244, .1); color: var(--text-1); }
+
 #loading { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); font-size: 15px; transition: opacity .5s; }
 #loading.done { opacity: 0; pointer-events: none; }
 

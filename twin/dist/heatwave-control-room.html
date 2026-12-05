@@ -14,7 +14,7 @@
   --risk-normal: #5f7186; --risk-watch: #e6b84a; --risk-warning: #ee8a3a; --risk-critical: #f2584c;
   --measured: #e9eef4; --forecast: #7db4ff; --simulated: #f0b85a;
   --radius: 12px;
-  --left: 318px; --right: 14px; --top: 70px; --bottom: 206px;
+  --left: 318px; --right: 14px; --top: 70px; --bottom: 342px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text-1);
@@ -118,7 +118,7 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 #tip i { display: block; margin-top: 6px; font-style: normal; color: var(--accent); font-weight: 500; }
 
 /* timeline */
-#bottom { position: fixed; left: var(--left); right: var(--right); bottom: 16px; height: 182px; padding: 8px 10px 3px; display: flex; flex-direction: column; z-index: 3; }
+#bottom { position: fixed; left: var(--left); right: var(--right); bottom: 16px; height: 318px; padding: 10px 12px 3px; display: flex; flex-direction: column; z-index: 3; }
 .charts { flex: 1; min-height: 0; display: flex; gap: 14px; } .charts canvas { flex: 1 1 0; min-width: 0; height: 100%; }
 #scrub { height: 22px; width: 100%; cursor: ew-resize; flex: none; }
 
@@ -175,18 +175,32 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 #coSend { background: #e9eef4; color: #0b0f14; border: 0; border-radius: 10px; padding: 0 16px; font-size: 13px; font-weight: 600; }
 #coSend:disabled { opacity: .5; }
 
+/* orchestrator strip: what the agent did in the current cycle, step by step */
+#orch { flex: 0.9 1 0; min-width: 0; padding: 0 2px 0 16px; border-left: 1px solid var(--hair); display: flex; flex-direction: column; overflow: hidden; }
+.orh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.orh b { font-size: 12px; font-weight: 650; } .orh span { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.ost { display: grid; grid-template-columns: 22px 1fr; gap: 0 10px; position: relative; padding-bottom: 9px; }
+.ost i { width: 22px; height: 22px; border-radius: 50%; background: rgba(233, 238, 244, .1); border: 1px solid var(--line); font-style: normal; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; grid-row: 1 / 3; z-index: 1; }
+.ost::before { content: ""; position: absolute; left: 11px; top: 22px; bottom: 0; width: 1px; background: var(--line); } .ost:last-of-type::before { display: none; }
+.ost b { font-size: 11px; font-weight: 600; letter-spacing: .4px; text-transform: uppercase; color: var(--text-3); line-height: 1.2; }
+.ost span { font-size: 12.5px; line-height: 1.3; color: var(--text-1); } .ost span em { font-style: normal; font-weight: 650; }
+.ost.act i { background: var(--risk-warning); border-color: var(--risk-warning); color: #14110a; } .ost.chg i { background: var(--simulated); border-color: var(--simulated); color: #14110a; }
+.ost.ok i { background: rgba(127, 224, 176, .2); border-color: rgba(127, 224, 176, .6); color: #9fe8c4; }
+.orf { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.orf button { background: #e9eef4; color: #0b0f14; border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 650; } .orf button.sec { background: rgba(233, 238, 244, .1); color: var(--text-1); }
+
 #loading { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); font-size: 15px; transition: opacity .5s; }
 #loading.done { opacity: 0; pointer-events: none; }
 
 @media (max-width: 1250px) {
-  :root { --left: 248px; --right: 14px; --bottom: 190px; }
-  #leftcol { width: 220px; } #bottom { height: 166px; }
+  :root { --left: 248px; --right: 14px; --bottom: 314px; }
+  #leftcol { width: 220px; } #bottom { height: 290px; }
   .kpis { gap: 16px; } .kpi b { font-size: 15px; } .crumbs, .kpi:nth-child(3) { display: none; }
   .prow { grid-template-columns: 10px 1fr 80px; } .pbar { display: none; } .headline { font-size: 15px; } .big { font-size: 26px; }
   #rxBar button { font-size: 12.5px; }
 }
 @media (max-width: 1000px) {
-  :root { --left: 14px; --right: 14px; --bottom: 170px; }
+  :root { --left: 14px; --right: 14px; --bottom: 314px; }
   #leftcol, .kpis, .transport select, .brand { display: none !important; } .crumbs { display: flex; }
   #mapLegend { max-width: 200px; } .ctx { grid-template-columns: 1fr; }
 }
@@ -246,7 +260,7 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
       <div class="gauge"><div id="gFill"></div><div class="lim"></div></div>
       <div class="gl"><span id="vMargin"></span><span>limit 1.0 °C</span></div>
       <div class="what">
-        <label>What if the plant runs at <b id="vW">100% of its available power</b></label>
+        <label>What if the plant is brought to <b id="vW">100% of its available power</b></label>
         <input id="what" type="range" min="0" max="100" value="100" step="5">
       </div>
     </div>
@@ -271,9 +285,6 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
   <canvas id="gl"></canvas>
   <canvas id="map"></canvas>
   <div id="labels" class="onlytwin"></div>
-  <div id="views" class="onlytwin seg">
-    <button data-v="natural" class="on">Natural</button><button data-v="temp">River temperature</button><button data-v="heat">Heating</button>
-  </div>
   <div id="legend" class="hidden">
     <div id="legTitle"></div>
     <canvas id="legBar" width="220" height="10"></canvas>
@@ -285,7 +296,7 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 <div id="tip" class="hidden"></div>
 
 <footer id="bottom">
-  <div class="charts"><canvas id="chart"></canvas><canvas id="chart2"></canvas></div>
+  <div class="charts"><canvas id="chart"></canvas><canvas id="chart2"></canvas><div id="orch" class="onlymap"></div></div>
   <canvas id="scrub"></canvas>
 </footer>
 
@@ -944,7 +955,6 @@ async function main() {
   bindUI(); resize();
   const q = new URLSearchParams(location.search);
   if (q.has('i')) { cur.i = +q.get('i'); cur.playing = false; $('play').textContent = 'Play'; }
-  if (q.has('mode')) setMode(q.get('mode'));
   if (q.has('still')) controls.autoRotate = false;
   if (q.has('cam')) { const v = q.get('cam').split(',').map(Number); camera.position.set(v[0], v[1], v[2]); if (v.length > 5) controls.target.set(v[3], v[4], v[5]); }
   const clock = new THREE.Clock(); let time = 0, frameNo = 0;
@@ -1306,7 +1316,7 @@ function renderSite(i) {
   const dt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   box.innerHTML =
     fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct)}%</em> of available power, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
-    fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant. The red line on the temperature chart is the highest downstream temperature allowed: estimated upstream temperature plus 1.0 °C.</p>') +
+    fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant.</p>') +
     fold('s3', 'EDF notices', notices.length ? notices.length + ' in the next 72 h' : 'none in the next 72 h', notices.length ? '<ul>' + notices.map((n) => `<li><em>${esc(n.unit)}</em> at ${fmt(n.available_mw)} MW, ${dt(n.start)} to ${dt(n.end)}${n.cause ? ' (' + esc(n.cause) + ')' : ''}</li>`).join('') + '</ul>' : '<p>Both reactors are declared fully available.</p>') +
     fold('s4', 'Checks', warns.length ? warns.length + ' warning' + (warns.length > 1 ? 's' : '') : 'no warnings', warns.length ? '<ul>' + warns.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>' : '<p>No warnings.</p>') +
     fold('s5', 'Audit trail', c && c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', c ? `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}<p><a data-open="audit">Open the agent log</a></p>` : '');
@@ -1413,6 +1423,27 @@ $('bCopilot').onclick = () => openCopilot($('copilot').classList.contains('hidde
 $('coForm').onsubmit = (e) => { e.preventDefault(); ask($('coIn').value); };
 $('coIn').addEventListener('keydown', (e) => e.stopPropagation());
 
+// ------------------------------------------------------------------ orchestrator strip (map view)
+function renderOrch(i) {
+  const box = $('orch'); if (!box) return;
+  const c = cycleAt(D.adv, i), key = [c && c.as_of_utc, JSON.stringify(S.decisions)].join('|'); if (key === S.orKey) return; S.orKey = key;
+  if (!c) { box.innerHTML = '<div class="orh"><b>Orchestrator</b><span>no cycle yet</span></div>'; return; }
+  const rv = c.forecast_review || {}, cor = (rv.corrections || []).filter((x) => x.applied !== false), ten = c.tension || {}, reqs = requestsOf(c), pend = pendingOf(c).length, nc = (c.prescription || {}).national_context || {};
+  const dw = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const s1 = cor.length ? cor.map((x) => `<em>${dw(x.date)}</em> lowered ${Math.round((1 - x.factor) * 100)}%: peak ${gw(x.day_peak_q50_mw_before)} to <em>${gw(x.day_peak_q50_mw_after)} GW</em>`).join('; ') : 'Timestral demand forecast kept as it is';
+  const lv = String(ten.level || '').toLowerCase(), s2 = ten.level ? `<em>${esc(lv.replace(/^./, (x) => x.toUpperCase()))}</em>: demand up to ${gw(ten.peak_demand_q90_mw ?? nc.peak_demand_q90_mw)} GW, price ${fmt(ten.published_day_ahead_peak_eur_mwh)} €/MWh` : 'not computed';
+  const reps = c.plant_reports || [], env = reps.filter((r) => /ENVIRON/i.test(r.mode || '')), s3 = `${reps.length} sites read, <em>${env.length}</em> limited by the environment${env.length ? ': ' + env.slice(0, 4).map((r) => esc(plantName(r.plant_key))).join(', ') + (env.length > 4 ? '…' : '') : ''}`;
+  const tot = reqs.reduce((a, r) => a + (mwOf(r) || 0), 0), s4 = reqs.length ? `Asks the safety authority for <em>${reqs.length} derogation${reqs.length > 1 ? 's' : ''}</em>: ${reqs.map((r) => esc(plantName(r.plant_key))).join(', ')}, <em>+${fmt(tot)} MW</em> at the peak` : 'No request: every plant stays within its published plan';
+  const done = reqs.filter((r) => S.decisions[r.request_id]), ok = done.filter((r) => S.decisions[r.request_id].status === 'approved').length;
+  box.innerHTML = `<div class="orh"><b>What the orchestrator did</b><span>cycle of ${when(new Date(c.as_of_utc))}</span></div>
+    <div class="ost ${cor.length ? 'chg' : 'ok'}"><i>1</i><b>Checked the forecast</b><span>${s1}</span></div>
+    <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
+    <div class="ost ${env.length ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}</span></div>
+    <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
+    <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
+  $('orOpen').onclick = () => openAudit(true);
+}
+
 // ------------------------------------------------------------------ charts
 const chart = $('chart'), scrubC = $('scrub');
 function sizeCanvas(c) { const dpr = Math.min(devicePixelRatio, 2), r = c.getBoundingClientRect(); if (c._w !== r.width || c._h !== r.height) { c._w = r.width; c._h = r.height; c.width = r.width * dpr; c.height = r.height * dpr; } const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height); return [x, r.width, r.height]; }
@@ -1439,6 +1470,20 @@ function band(f, Y, ser, k, fill) { const c = f.c; c.fillStyle = fill; c.beginPa
 function measured(f, Y, arr, i, k = 1) { const c = f.c, n = arr.length; c.strokeStyle = T.measured; c.lineWidth = 2; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(n - 1, Math.floor(i)); t++) { if (arr[t] == null) continue; st ? c.lineTo(f.X(t), Y(arr[t] * k)) : c.moveTo(f.X(t), Y(arr[t] * k)); st = true; } const vi = lerp(arr, i); if (vi != null) { c.lineTo(f.X(i), Y(vi * k)); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(f.X(i), Y(vi * k), 3.5, 0, 7); c.fill(); } else c.stroke(); }
 function rangeOf(arr, a, i, k = 1) { let lo = 1e9, hi = -1e9; for (let t = Math.max(0, Math.floor(a)); t <= Math.min(arr.length - 1, Math.ceil(i)); t++) if (arr[t] != null) { lo = Math.min(lo, arr[t] * k); hi = Math.max(hi, arr[t] * k); } return [lo, hi]; }
 
+// What-if curve with the plant's inertia: output moves at the ramp rates of heatwave/physics.py
+// (25% of full power per hour down, 6.5% up) and the heat sent to the river follows with a 2 h lag.
+// The curve starts on the forecast at "now" and leaves it gradually, so it has no jump.
+const RAMP_DOWN = 0.25, RAMP_UP = 0.065, TAU_H = 2.0;
+function rampCurve(ser, hs, i, target) {
+  const at = (arr, t) => { const tt = ser.t_idx; if (t <= tt[0]) return arr[0]; for (let j = 1; j < tt.length; j++) if (t <= tt[j]) { const f = (t - tt[j - 1]) / (tt[j] - tt[j - 1]); return arr[j - 1] * (1 - f) + arr[j] * f; } return arr[arr.length - 1]; };
+  const end = ser.t_idx[ser.t_idx.length - 1], t = [], v = [], dt = 0.25; let p = 1, th = 1, hours = null;
+  for (let x = Math.max(i, ser.t_idx[0]); x <= end + 1e-6; x += dt) {
+    t.push(x); v.push(at(ser.q50, x) - at(hs.q50, x) * (1 - th));
+    const d = target - p; p += Math.sign(d) * Math.min(Math.abs(d), (d < 0 ? RAMP_DOWN : RAMP_UP) * dt); th += (p - th) * (1 - Math.exp(-dt / TAU_H));
+    if (hours == null && Math.abs(th - target) < 0.02) hours = Math.max(1, Math.round(x + dt - i));
+  }
+  return { t, v, hours: hours == null ? Math.round(end - i) + '+' : hours };
+}
 function drawChart(i) {
   const rp = tw().replay, twin = S.view === 'twin', fcyc = cycleAt(D.fc, i);
   if (!twin) { // France: national demand
@@ -1449,23 +1494,20 @@ function drawChart(i) {
     const ac = cycleAt(D.adv, i), rv = ac && ac.forecast_review && (ac.forecast_review.corrections || []).some((x) => x.applied !== false) && ac.demand_forecast_used && i - ac.t_idx <= 24 ? ac.demand_forecast_used : null;
     if (rv) { f.c.strokeStyle = T.simulated; f.c.lineWidth = 2; pathOf(f.c, f.X, Y, rv.t_idx, rv.q50, 1e-3); f.c.stroke(); }
     measured(f, Y, arr, i, 1e-3); f.c.restore(); nowLine(f, i);
-    legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]], ...(rv ? [[T.simulated, 'after the orchestrator review']] : [])]); return;
+    legend(f, [[T.measured, 'measured'], [T.forecast, f.w > 430 ? 'Timestral forecast, 8 in 10 band' : 'Timestral', [6, 4]], ...(rv ? [[T.simulated, f.w > 430 ? 'after the orchestrator review' : 'after orchestrator review']] : [])]); return;
   }
   // plant: downstream temperature against the highest temperature the rule allows
   const f = chartFrame(chart, i, 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
-  const limPast = (t) => (arr[t] == null ? null : arr[t] - heat(t, 1) + 1.0), limFut = ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] + 1.0) : null, cf = what < 0.999 && ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] * (1 - what)) : null;
-  let [lo, hi] = rangeOf(arr, f.a, i); for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v != null) hi = Math.max(hi, v); }
-  if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j], cf ? cf[j] : 1e9); hi = Math.max(hi, ser.q90[j], limFut ? limFut[j] : -1e9); }
+  const limPast = (t) => (arr[t] == null ? null : arr[t] - heat(t, 1) + 1.0), limFut = ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] + 1.0) : null, cfc = what < 0.999 && ser && hs ? rampCurve(ser, hs, i, what) : null, cf = cfc && cfc.v;
+  let [lo, hi] = rangeOf(arr, f.a, i);   if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
   const Y = yAxis(f, lo, hi, '°'); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
   if (ser) { band(f, Y, ser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, ser.t_idx, ser.q50); c.stroke(); c.setLineDash([]); }
-  if (cf) { c.strokeStyle = T.simulated; c.lineWidth = 2.2; c.setLineDash([2, 4]); c.lineCap = 'round'; pathOf(c, f.X, Y, ser.t_idx, cf); c.stroke(); c.setLineDash([]); c.lineCap = 'butt'; }
-  c.strokeStyle = RISK.critical; c.lineWidth = 1.8; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v == null) continue; st ? c.lineTo(f.X(t), Y(v)) : c.moveTo(f.X(t), Y(v)); st = true; }
-  if (limFut) for (let j = 0; j < ser.t_idx.length; j++) { st ? c.lineTo(f.X(ser.t_idx[j]), Y(limFut[j])) : c.moveTo(f.X(ser.t_idx[j]), Y(limFut[j])); st = true; } c.stroke();
+  if (cf) { c.strokeStyle = T.simulated; c.lineWidth = 2.2; c.setLineDash([2, 4]); c.lineCap = 'round'; pathOf(c, f.X, Y, cfc.t, cf); c.stroke(); c.setLineDash([]); c.lineCap = 'butt'; }
   const acyc = cycleAt(D.adv, i), srep = acyc && (acyc.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || '')), cv = srep && srep.curves, agentDiff = cv && cv.decision && cv.baseline && cv.decision.power_mw.some((v, j) => Math.abs(v - cv.baseline.power_mw[j]) > 5);
   if (agentDiff) { c.strokeStyle = '#7fe0b0'; c.lineWidth = 2.2; c.setLineDash([8, 3, 2, 3]); pathOf(c, f.X, Y, cv.decision.t_idx, cv.decision.downstream_temp_q50_c); c.stroke(); c.setLineDash([]); }
   measured(f, Y, arr, i); c.restore(); nowLine(f, i);
   { const m = 1 - heat(i, what); c.font = `600 12px ${FONT}`; c.textAlign = 'right'; c.fillStyle = m < 0 ? RISK.critical : m < 0.15 ? RISK.warning : T.ink; c.fillText(m >= 0 ? `now ${m.toFixed(2)} °C below the limit` : `now ${(-m).toFixed(2)} °C over the limit`, f.L + f.w, 9); }
-  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `with the plant at ${Math.round(what * 100)}%`, [2, 4]]] : []), ...(agentDiff ? [['#7fe0b0', 'as the agent recommends', [8, 3, 2, 3]]] : []), [RISK.critical, wide ? 'highest allowed (upstream + 1.0 °C)' : 'highest allowed']]);
+  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `plant to ${Math.round(what * 100)}%, reached in about ${cfc.hours} h`, [2, 4]]] : []), ...(agentDiff ? [['#7fe0b0', 'as the agent recommends', [8, 3, 2, 3]]] : [])]);
 }
 function drawPrice(i) {
   const n = D.nat, arr = n && n.national.price_eur_mwh, fcyc = cycleAt(D.fc, i), ser = fcyc && fcyc.day_ahead_price_eur_mwh, f = chartFrame($('chart2'), i, 'Day-ahead price, €/MWh'), c = f.c; if (!arr) return;
@@ -1523,7 +1565,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt; const i = t.cur.i;
   const rb = $('ribbon'); rb.classList.toggle('whatif', t.cur.what < 0.999); rb.textContent = t.cur.what < 0.999 ? 'WHAT IF' : 'REPLAY';
   renderKPIs(i); renderStatus(i); { const g = $('regGap'), r0 = D.nat && Object.values(D.nat.regions)[0]; if (g && r0) g.classList.toggle('hidden', r0.demand_mw[Math.min(r0.demand_mw.length - 1, Math.floor(i))] != null); } if (S.view === 'map') { drawMap(i); renderFleet(false); } else renderSite(i);
-  renderAudit(i); drawChart(i); drawFlow(i); drawScrub(i);
+  renderAudit(i); if (S.view === 'map') renderOrch(i); drawChart(i); drawFlow(i); drawScrub(i);
 }
 (async function start() {
   while (!tw() || !tw().replay) await new Promise((r) => setTimeout(r, 60));

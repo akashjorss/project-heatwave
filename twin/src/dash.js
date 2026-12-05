@@ -447,6 +447,27 @@ $('bCopilot').onclick = () => openCopilot($('copilot').classList.contains('hidde
 $('coForm').onsubmit = (e) => { e.preventDefault(); ask($('coIn').value); };
 $('coIn').addEventListener('keydown', (e) => e.stopPropagation());
 
+// ------------------------------------------------------------------ orchestrator strip (map view)
+function renderOrch(i) {
+  const box = $('orch'); if (!box) return;
+  const c = cycleAt(D.adv, i), key = [c && c.as_of_utc, JSON.stringify(S.decisions)].join('|'); if (key === S.orKey) return; S.orKey = key;
+  if (!c) { box.innerHTML = '<div class="orh"><b>Orchestrator</b><span>no cycle yet</span></div>'; return; }
+  const rv = c.forecast_review || {}, cor = (rv.corrections || []).filter((x) => x.applied !== false), ten = c.tension || {}, reqs = requestsOf(c), pend = pendingOf(c).length, nc = (c.prescription || {}).national_context || {};
+  const dw = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const s1 = cor.length ? cor.map((x) => `<em>${dw(x.date)}</em> lowered ${Math.round((1 - x.factor) * 100)}%: peak ${gw(x.day_peak_q50_mw_before)} to <em>${gw(x.day_peak_q50_mw_after)} GW</em>`).join('; ') : 'Timestral demand forecast kept as it is';
+  const lv = String(ten.level || '').toLowerCase(), s2 = ten.level ? `<em>${esc(lv.replace(/^./, (x) => x.toUpperCase()))}</em>: demand up to ${gw(ten.peak_demand_q90_mw ?? nc.peak_demand_q90_mw)} GW, price ${fmt(ten.published_day_ahead_peak_eur_mwh)} €/MWh` : 'not computed';
+  const reps = c.plant_reports || [], env = reps.filter((r) => /ENVIRON/i.test(r.mode || '')), s3 = `${reps.length} sites read, <em>${env.length}</em> limited by the environment${env.length ? ': ' + env.slice(0, 4).map((r) => esc(plantName(r.plant_key))).join(', ') + (env.length > 4 ? '…' : '') : ''}`;
+  const tot = reqs.reduce((a, r) => a + (mwOf(r) || 0), 0), s4 = reqs.length ? `Asks the safety authority for <em>${reqs.length} derogation${reqs.length > 1 ? 's' : ''}</em>: ${reqs.map((r) => esc(plantName(r.plant_key))).join(', ')}, <em>+${fmt(tot)} MW</em> at the peak` : 'No request: every plant stays within its published plan';
+  const done = reqs.filter((r) => S.decisions[r.request_id]), ok = done.filter((r) => S.decisions[r.request_id].status === 'approved').length;
+  box.innerHTML = `<div class="orh"><b>What the orchestrator did</b><span>cycle of ${when(new Date(c.as_of_utc))}</span></div>
+    <div class="ost ${cor.length ? 'chg' : 'ok'}"><i>1</i><b>Checked the forecast</b><span>${s1}</span></div>
+    <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
+    <div class="ost ${env.length ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}</span></div>
+    <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
+    <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
+  $('orOpen').onclick = () => openAudit(true);
+}
+
 // ------------------------------------------------------------------ charts
 const chart = $('chart'), scrubC = $('scrub');
 function sizeCanvas(c) { const dpr = Math.min(devicePixelRatio, 2), r = c.getBoundingClientRect(); if (c._w !== r.width || c._h !== r.height) { c._w = r.width; c._h = r.height; c.width = r.width * dpr; c.height = r.height * dpr; } const x = c.getContext('2d'); x.setTransform(dpr, 0, 0, dpr, 0, 0); x.clearRect(0, 0, r.width, r.height); return [x, r.width, r.height]; }
@@ -497,7 +518,7 @@ function drawChart(i) {
     const ac = cycleAt(D.adv, i), rv = ac && ac.forecast_review && (ac.forecast_review.corrections || []).some((x) => x.applied !== false) && ac.demand_forecast_used && i - ac.t_idx <= 24 ? ac.demand_forecast_used : null;
     if (rv) { f.c.strokeStyle = T.simulated; f.c.lineWidth = 2; pathOf(f.c, f.X, Y, rv.t_idx, rv.q50, 1e-3); f.c.stroke(); }
     measured(f, Y, arr, i, 1e-3); f.c.restore(); nowLine(f, i);
-    legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]], ...(rv ? [[T.simulated, 'after the orchestrator review']] : [])]); return;
+    legend(f, [[T.measured, 'measured'], [T.forecast, f.w > 430 ? 'Timestral forecast, 8 in 10 band' : 'Timestral', [6, 4]], ...(rv ? [[T.simulated, f.w > 430 ? 'after the orchestrator review' : 'after orchestrator review']] : [])]); return;
   }
   // plant: downstream temperature against the highest temperature the rule allows
   const f = chartFrame(chart, i, 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
@@ -568,7 +589,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt; const i = t.cur.i;
   const rb = $('ribbon'); rb.classList.toggle('whatif', t.cur.what < 0.999); rb.textContent = t.cur.what < 0.999 ? 'WHAT IF' : 'REPLAY';
   renderKPIs(i); renderStatus(i); { const g = $('regGap'), r0 = D.nat && Object.values(D.nat.regions)[0]; if (g && r0) g.classList.toggle('hidden', r0.demand_mw[Math.min(r0.demand_mw.length - 1, Math.floor(i))] != null); } if (S.view === 'map') { drawMap(i); renderFleet(false); } else renderSite(i);
-  renderAudit(i); drawChart(i); drawFlow(i); drawScrub(i);
+  renderAudit(i); if (S.view === 'map') renderOrch(i); drawChart(i); drawFlow(i); drawScrub(i);
 }
 (async function start() {
   while (!tw() || !tw().replay) await new Promise((r) => setTimeout(r, 60));
