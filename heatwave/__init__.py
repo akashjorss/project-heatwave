@@ -1,4 +1,4 @@
-"""Project Heatwave core package: river/reactor physics and Timestral forecasting."""
+"""Project Heatwave core package: river/reactor physics, ASN regulatory rules, and forecasting."""
 
 from heatwave.physics import (
     PLANTS,
@@ -11,15 +11,41 @@ from heatwave.physics import (
     find_optimal_schedule,
     step_reactor_dynamics,
 )
+from heatwave.rules import (
+    DeterministicCriticResult,
+    ResolvedPlantRules,
+    check_cce_eligibility,
+    check_maneuver_sobriety,
+    compute_site_remit_ceiling_mw,
+    deduplicate_remit_notices,
+    is_epex_day_ahead,
+    is_french_holiday,
+    requires_remit_umm,
+    resolve_plant_rules,
+    run_deterministic_critic,
+    validate_site_commitment,
+)
 
 __all__ = [
+    "DeterministicCriticResult",
     "PLANTS",
     "PlantSpec",
     "PowerOrder",
+    "ResolvedPlantRules",
     "ScheduleEvaluation",
+    "check_cce_eligibility",
+    "check_maneuver_sobriety",
     "compute_carnot_max_pct",
     "compute_delta_t",
+    "compute_site_remit_ceiling_mw",
+    "deduplicate_remit_notices",
     "evaluate_scheduled_plan",
     "find_optimal_schedule",
+    "is_epex_day_ahead",
+    "is_french_holiday",
+    "requires_remit_umm",
+    "resolve_plant_rules",
+    "run_deterministic_critic",
     "step_reactor_dynamics",
+    "validate_site_commitment",
 ]

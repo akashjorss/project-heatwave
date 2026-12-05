@@ -133,6 +133,45 @@ class AgentTests(unittest.TestCase):
                 {},
             )
 
+    def test_sentinel_injects_official_deterministic_edf_rules(self):
+        connections = MagicMock()
+        connections.complete.return_value = "Rapport Golfech déterministe"
+        sentinel = RiverSentinel(connections, RegulatoryRuleBook())
+
+        sentinel.analyze({
+            "plant_key": "golfech",
+            "as_of_utc": "2022-07-18T09:30:00Z",
+            "river_temperature_c": {"q50": 27.1},
+        })
+
+        prompt_input = connections.complete.call_args.kwargs["user_input"]
+        self.assertIn('"official_deterministic_rules"', prompt_input)
+        self.assertIn("18 septembre 2006", prompt_input)
+        self.assertIn('"epex_day_ahead_open_for_h14"', prompt_input)
+
+    def test_orchestrator_runs_deterministic_critic_and_scores_trace(self):
+        connections = MagicMock()
+        connections.complete.return_value = "Synthèse validée"
+        sentinel = MagicMock()
+        sentinel.analyze.return_value = "Rapport Bugey"
+        orchestrator = FleetOrchestrator(connections, sentinel=sentinel)
+
+        orchestrator.run(
+            [{"plant_key": "bugey", "as_of_utc": "2022-07-13T10:00:00Z"}],
+            {"demand_mw": {"q50": 54000}},
+        )
+
+        self.assertIsNotNone(orchestrator.last_critic_result)
+        self.assertTrue(orchestrator.last_critic_result.passed)
+        warnings_str = " | ".join(orchestrator.last_critic_result.warnings)
+        self.assertIn("TRIBUTARY_PROXY_WARNING", warnings_str)
+        self.assertIn("FRENCH_PUBLIC_HOLIDAY", warnings_str)
+        connections.langfuse.score_current_trace.assert_called_once()
+        self.assertEqual(
+            connections.langfuse.score_current_trace.call_args.kwargs["name"],
+            "asn_physics_compliance",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

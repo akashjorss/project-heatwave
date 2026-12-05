@@ -158,12 +158,18 @@ class HeatwaveForecaster:
 
 
 def build_calendar_covariates(index: pd.DatetimeIndex) -> np.ndarray:
-    """Known-future cyclical hour-of-day and weekend indicator covariates `(3, N)`."""
+    """Known-future cyclical hour-of-day, weekend, and French public holiday covariates `(4, N)`."""
+    from heatwave.rules import PARIS_TZ, is_french_holiday
+
     hours = index.hour.to_numpy(dtype=np.float32)
     hour_sin = np.sin(2.0 * np.pi * hours / 24.0)
     hour_cos = np.cos(2.0 * np.pi * hours / 24.0)
-    is_weekend = (index.dayofweek.to_numpy(dtype=np.float32) >= 5).astype(np.float32)
-    return np.vstack([hour_sin, hour_cos, is_weekend])
+    is_weekend = (index.day_of_week.to_numpy(dtype=np.float32) >= 5).astype(np.float32)
+    paris_dates = (
+        index.tz_convert(PARIS_TZ).date if index.tz is not None else index.tz_localize("UTC").tz_convert(PARIS_TZ).date
+    )
+    is_holiday = np.array([1.0 if is_french_holiday(d) else 0.0 for d in paris_dates], dtype=np.float32)
+    return np.vstack([hour_sin, hour_cos, is_weekend, is_holiday])
 
 
 def pinball_loss(y_true: np.ndarray, y_pred: np.ndarray, q: float) -> float:
