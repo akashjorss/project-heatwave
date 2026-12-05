@@ -8,6 +8,8 @@ httpx
 numpy
 pandas
 python-dotenv
+PyYAML
+mcp>=1,<2
 
 # Local forecasting (includes PyTorch)
 timestral @ git+https://github.com/mistralai/timestral.git@v1.0.0

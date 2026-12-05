@@ -5,119 +5,133 @@ from unittest.mock import MagicMock, patch
 
 from mistralai.client.models import TextChunk, ThinkChunk
 
-import heatwave_agent
+from agent.connection import AgentConnections, _require_environment
+from agent.orchestrator import FleetOrchestrator
+from agent.regulatory_rules import RegulatoryRuleBook
+from agent.sentinel import RiverSentinel
 
 
-class HeatwaveAgentTests(unittest.TestCase):
-    @patch("heatwave_agent.load_dotenv")
-    def test_missing_configuration_stops_before_api_call(self, _load_dotenv):
+def make_span():
+    span = MagicMock()
+    span.__enter__.return_value = span
+    return span
+
+
+class ConnectionTests(unittest.TestCase):
+    def test_missing_environment_is_reported(self):
         with patch.dict(os.environ, {}, clear=True):
-            with self.assertRaisesRegex(SystemExit, "MISTRAL_API_KEY"):
-                heatwave_agent.main()
+            with self.assertRaisesRegex(RuntimeError, "MISTRAL_API_KEY"):
+                _require_environment(("MISTRAL_API_KEY",))
 
-    @patch("heatwave_agent.load_dotenv")
-    @patch("heatwave_agent.Mistral")
-    @patch("heatwave_agent.Langfuse")
-    def test_records_response_and_usage(self, langfuse_class, mistral_class, _load_dotenv):
-        langfuse = langfuse_class.return_value
-        langfuse.auth_check.return_value = True
-        agent = MagicMock()
-        generation = MagicMock()
-        langfuse.start_as_current_observation.side_effect = [
-            MagicMock(__enter__=MagicMock(return_value=agent)),
-            MagicMock(__enter__=MagicMock(return_value=generation)),
-        ]
-        mistral_class.return_value.chat.complete.return_value = SimpleNamespace(
-            choices=[SimpleNamespace(message=SimpleNamespace(content="Note fictive"), finish_reason="stop")],
-            usage=SimpleNamespace(prompt_tokens=20, completion_tokens=10),
-        )
-        env = {
-            "MISTRAL_API_KEY": "test",
-            "LANGFUSE_PUBLIC_KEY": "test",
-            "LANGFUSE_SECRET_KEY": "test",
-            "LANGFUSE_BASE_URL": "https://example.invalid",
-        }
-        with patch.dict(os.environ, env, clear=True), patch("builtins.print"):
-            heatwave_agent.main()
-
-        mistral_class.return_value.chat.complete.assert_called_once()
-        self.assertEqual(
-            mistral_class.return_value.chat.complete.call_args.kwargs["max_tokens"], 500
-        )
-        self.assertEqual(mistral_class.return_value.chat.complete.call_args.kwargs["reasoning_effort"], "low")
-        generation.update.assert_any_call(usage_details={"input": 20, "output": 10})
-        generation.update.assert_any_call(output="Note fictive", metadata={"finish_reason": "stop"})
-        agent.update.assert_called_once_with(output="Note fictive")
-        langfuse.flush.assert_called_once()
-
-    @patch("heatwave_agent.load_dotenv")
-    @patch("heatwave_agent.Mistral")
-    @patch("heatwave_agent.Langfuse")
-    def test_extracts_final_text_from_reasoning_response(self, langfuse_class, mistral_class, _load_dotenv):
-        langfuse = langfuse_class.return_value
-        langfuse.auth_check.return_value = True
-        mistral_class.return_value.chat.complete.return_value = SimpleNamespace(
+    def test_complete_records_usage_and_returns_final_text(self):
+        langfuse = MagicMock()
+        span = make_span()
+        langfuse.start_as_current_observation.return_value = span
+        mistral = MagicMock()
+        mistral.chat.complete.return_value = SimpleNamespace(
             choices=[SimpleNamespace(
                 message=SimpleNamespace(content=[
-                    ThinkChunk(thinking=[TextChunk(text="Raisonnement")]),
-                    TextChunk(text="Note "),
-                    TextChunk(text="fictive"),
+                    ThinkChunk(thinking=[TextChunk(text="Raisonnement interne")]),
+                    TextChunk(text="Note finale"),
                 ]),
                 finish_reason="stop",
             )],
             usage=SimpleNamespace(prompt_tokens=20, completion_tokens=10),
         )
-        env = {
-            "MISTRAL_API_KEY": "test",
-            "LANGFUSE_PUBLIC_KEY": "test",
-            "LANGFUSE_SECRET_KEY": "test",
-            "LANGFUSE_BASE_URL": "https://example.invalid",
-        }
-        with patch.dict(os.environ, env, clear=True), patch("builtins.print") as output:
-            heatwave_agent.main()
-        output.assert_called_once_with("Note fictive")
+        connections = AgentConnections(mistral=mistral, langfuse=langfuse)
 
-    @patch("heatwave_agent.load_dotenv")
-    @patch("heatwave_agent.Mistral")
-    @patch("heatwave_agent.Langfuse")
-    def test_truncated_response_reports_error_and_flushes(self, langfuse_class, mistral_class, _load_dotenv):
-        langfuse = langfuse_class.return_value
-        langfuse.auth_check.return_value = True
-        mistral_class.return_value.chat.complete.return_value = SimpleNamespace(
+        answer = connections.complete("test-generation", "system", "user")
+
+        self.assertEqual(answer, "Note finale")
+        mistral.chat.complete.assert_called_once()
+        span.update.assert_any_call(usage_details={"input": 20, "output": 10})
+        span.update.assert_any_call(
+            output="Note finale", metadata={"finish_reason": "stop"}
+        )
+
+    def test_truncated_response_raises_explicit_error(self):
+        langfuse = MagicMock()
+        langfuse.start_as_current_observation.return_value = make_span()
+        mistral = MagicMock()
+        mistral.chat.complete.return_value = SimpleNamespace(
             choices=[SimpleNamespace(
-                message=SimpleNamespace(content=[ThinkChunk(thinking=[TextChunk(text="Raisonnement")])]),
+                message=SimpleNamespace(content=[TextChunk(text="Partiel")]),
                 finish_reason="length",
             )],
-            usage=SimpleNamespace(prompt_tokens=20, completion_tokens=500),
+            usage=SimpleNamespace(prompt_tokens=20, completion_tokens=1000),
         )
-        env = {
-            "MISTRAL_API_KEY": "test",
-            "LANGFUSE_PUBLIC_KEY": "test",
-            "LANGFUSE_SECRET_KEY": "test",
-            "LANGFUSE_BASE_URL": "https://example.invalid",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            with self.assertRaisesRegex(ValueError, "tronquée"):
-                heatwave_agent.main()
-        langfuse.flush.assert_called_once()
 
-    @patch("heatwave_agent.load_dotenv")
-    @patch("heatwave_agent.Mistral")
-    @patch("heatwave_agent.Langfuse")
-    def test_model_error_still_flushes_trace(self, langfuse_class, mistral_class, _load_dotenv):
-        langfuse = langfuse_class.return_value
-        langfuse.auth_check.return_value = True
-        mistral_class.return_value.chat.complete.side_effect = RuntimeError("model error")
-        env = {
-            "MISTRAL_API_KEY": "test",
-            "LANGFUSE_PUBLIC_KEY": "test",
-            "LANGFUSE_SECRET_KEY": "test",
-            "LANGFUSE_BASE_URL": "https://example.invalid",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            with self.assertRaisesRegex(RuntimeError, "model error"):
-                heatwave_agent.main()
-        langfuse.flush.assert_called_once()
+        with self.assertRaisesRegex(ValueError, "tronquée"):
+            AgentConnections(mistral=mistral, langfuse=langfuse).complete(
+                "test-generation", "system", "user"
+            )
+
+
+class AgentTests(unittest.TestCase):
+    def test_sentinel_requires_a_plant_key(self):
+        connections = MagicMock()
+        with self.assertRaisesRegex(ValueError, "plant_key"):
+            RiverSentinel(connections).analyze({
+                "as_of_utc": "2026-12-05T08:00:00Z",
+                "temperature_c": 25,
+            })
+        connections.complete.assert_not_called()
+
+    def test_sentinel_attaches_rules_for_plant_and_marks_them_demo_only(self):
+        connections = MagicMock()
+        connections.complete.return_value = "Analyse de démonstration"
+        sentinel = RiverSentinel(connections, RegulatoryRuleBook())
+
+        answer = sentinel.analyze({
+            "plant_key": "golfech",
+            "as_of_utc": "2026-12-05T08:00:00Z",
+            "observations": {"temperature_c": 26},
+        })
+
+        self.assertEqual(answer, "Analyse de démonstration")
+        prompt_input = connections.complete.call_args.kwargs["user_input"]
+        self.assertIn('"demo_only": true', prompt_input)
+        self.assertIn('"human_validation_required": true', prompt_input)
+        self.assertIn('"applicable_rules"', prompt_input)
+        self.assertIn("GOL-01", prompt_input)
+
+    def test_rulebook_keeps_uncertain_and_expired_rules_separate(self):
+        rules = RegulatoryRuleBook().for_plant("fessenheim", "2026-12-05")
+
+        self.assertEqual(rules["applicable_rules"], [])
+        self.assertEqual(len(rules["uncertain_rules"]), 1)
+        self.assertTrue(rules["human_validation_required"])
+
+    def test_rulebook_rejects_unknown_plant(self):
+        with self.assertRaisesRegex(ValueError, "Aucune règle"):
+            RegulatoryRuleBook().for_plant("unknown_site", "2026-12-05")
+
+    def test_orchestrator_calls_sentinel_then_synthesizes(self):
+        connections = MagicMock()
+        connections.complete.return_value = "Prescription de démonstration"
+        sentinel = MagicMock()
+        sentinel.analyze.side_effect = ["Rapport Golfech", "Rapport Tricastin"]
+        orchestrator = FleetOrchestrator(connections, sentinel=sentinel)
+        contexts = [
+            {"plant_key": "golfech", "observations": {"temp_c": 26}},
+            {"plant_key": "tricastin", "observations": {"temp_c": 27}},
+        ]
+
+        result = orchestrator.run(contexts, {"demand_mw": {"q50": 59000}})
+
+        self.assertEqual(result, "Prescription de démonstration")
+        self.assertEqual(sentinel.analyze.call_count, 2)
+        prompt_input = connections.complete.call_args.kwargs["user_input"]
+        self.assertIn("Rapport Golfech", prompt_input)
+        self.assertIn("Rapport Tricastin", prompt_input)
+
+    def test_orchestrator_rejects_duplicate_plant_keys(self):
+        orchestrator = FleetOrchestrator(MagicMock(), sentinel=MagicMock())
+        with self.assertRaisesRegex(ValueError, "uniques"):
+            orchestrator.run(
+                [{"plant_key": "golfech"}, {"plant_key": "golfech"}],
+                {},
+            )
 
 
 if __name__ == "__main__":

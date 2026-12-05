@@ -107,6 +107,12 @@ See [docs/physics_and_operations.md](docs/physics_and_operations.md) for the ful
 
 See [docs/agents_architecture.md](docs/agents_architecture.md) for the full agent handoff flow, JSON schemas (`PlantReport`, `NationalDispatchPrescription`, `CriticVerdict`), and Langfuse tracing/evals specification.
 
+### Agent code prototype
+
+Run the fictional Mistral/Langfuse demo from the repository root with `python -m agent.heatwave_agent`. The code is split into `agent/connection.py` (Mistral, Langfuse, and optional ClickHouse clients), `agent/sentinel.py` (per-site analysis and date-filtered demo rules), and `agent/orchestrator.py` (national synthesis). The Sentinel reads the multi-document `agent/regles_rejets_thermiques_2026-12-05.yaml` file and explicitly marks its rules as demo-only pending human validation.
+
+The deterministic physics engine is exposed as a stdio MCP server: run `python -m heatwave.physics_mcp_server` from the repository root. It provides `list_supported_plants` and `evaluate_plant_schedules`; the latter returns candidate schedules and never executes a setpoint. It uses the built-in `PlantSpec` values in `heatwave/physics.py`; it does not yet interpret the YAML rule file. Inputs to the Mistral demo remain fictional, and live ClickHouse context retrieval and Timestral forecasts are not yet wired into the agent classes.
+
 ## Backtest, ClickHouse & Langfuse evaluation
 
 - **ClickHouse at scale:** stores multi-station/national historical series, every Timestral forecast (`created_at`, `model_size`, quantiles), every agent output, and SQL views for held-out backtest metrics.
