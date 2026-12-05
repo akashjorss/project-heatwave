@@ -1,0 +1,99 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+.bank { fill: none; stroke: var(--ink); stroke-width: 2.5 }
+.flow { fill: none; stroke: var(--river); stroke-width: 2; stroke-opacity: .45; stroke-dasharray: 26 34 }
+.gauge { fill: var(--paper); stroke: var(--ink); stroke-width: 2.5 }
+</style></head>
+<body data-scene="limit">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="The Garonne flows past Golfech. Downstream, after mixing, the river must stay under 28 °C, and the plant may warm it by at most 1.25 °C."></svg>
+<script src="timing.js"></script><script src="kit.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, dim, fmt } = K;
+const sv = K.root = document.getElementById('s');
+const defs = S('defs');
+const lg = S('linearGradient', { id: 'water', x1: 0, x2: 1 }, defs);
+const ws = [['0%', '#DCE8F1'], ['48%', '#DCE8F1'], ['72%', '#F4D3C6'], ['100%', '#F4D3C6']].map(([o, c]) => S('stop', { offset: o, 'stop-color': c }, lg));
+const lgCold = S('linearGradient', { id: 'cold', x1: 0, x2: 1 }, defs);
+S('stop', { offset: '0%', 'stop-color': '#DCE8F1' }, lgCold); S('stop', { offset: '100%', 'stop-color': '#DCE8F1' }, lgCold);
+
+const RY1 = 610, RY2 = 740, RC = (RY1 + RY2) / 2;
+const water = S('rect', { x: 0, y: RY1, width: 1920, height: RY2 - RY1, fill: 'url(#cold)' });
+const warmw = S('rect', { x: 0, y: RY1, width: 1920, height: RY2 - RY1, fill: 'url(#water)' });
+const b1 = drawable(S('line', { x1: 0, y1: RY1, x2: 1920, y2: RY1, class: 'bank' }));
+const b2 = drawable(S('line', { x1: 0, y1: RY2, x2: 1920, y2: RY2, class: 'bank' }));
+const flows = [RY1 + 34, RC, RY2 - 34].map(y => S('line', { x1: 0, y1: y, x2: 1920, y2: y, class: 'flow' }));
+const riverLab = S('text', { x: 72, y: RC + 9, class: 'lab', fill: '#1D5C8C', 'fill-opacity': 1, text: 'Garonne  →', style: 'paint-order:stroke;stroke:#DCE8F1;stroke-width:10px' });
+
+// the plant, drawn like the sheet: ground, two towers, unit, intake and outfall
+const plant = [];
+const P_ = (d, cls = 'line') => { const e = drawable(S('path', { d, class: cls })); plant.push(e); return e; };
+P_('M440,590 L1060,590');
+const tower = cx => P_(`M${cx - 80},590 C${cx - 38},482 ${cx - 36},420 ${cx - 54},352 M${cx + 80},590 C${cx + 38},482 ${cx + 36},420 ${cx + 54},352 M${cx - 54},352 L${cx + 54},352`);
+tower(560); tower(760);
+P_('M880,590 L880,500 L980,500 L980,590');
+P_('M904,500 C904,462 956,462 956,500');
+const intake = P_(`M500,${RY1 + 20} L500,560 L484,560`, 'thin'), outfall = P_(`M1010,560 L1010,${RY1 + 20}`, 'thin');
+const golf = S('text', { x: 660, y: 300, 'text-anchor': 'middle', 'font-size': 34, 'font-weight': 700, text: 'Golfech' });
+const golfl = S('text', { x: 660, y: 330, 'text-anchor': 'middle', class: 'lab sm', text: 'Nuclear plant · 2 units' });
+
+// the warm plume: mixes across the river downstream of the outfall
+const plume = S('path', { d: `M1010,${RY1} C1150,${RY1} 1250,${RY1} 1400,${RY1} L1400,${RY2} C1250,${RY2} 1150,${RY1 + 40} 1010,${RY1}`, fill: '#E06A4E', 'fill-opacity': 0 });
+const mixline = S('line', { x1: 1400, y1: RY1 - 30, x2: 1400, y2: RY2 + 30, stroke: '#17202B', 'stroke-width': 1.2, 'stroke-dasharray': '14 6 3 6' });
+const mixlab = S('text', { x: 1410, y: RY1 - 40, class: 'lab sm', text: 'Full mixing' });
+
+// gauges
+const gauge = (x, lab, sub) => {
+  const g = S('g', {});
+  S('circle', { cx: x, cy: RC, r: 16, class: 'gauge' }, g);
+  S('path', { d: `M${x - 11},${RC - 11} L${x + 11},${RC + 11} M${x + 11},${RC - 11} L${x - 11},${RC + 11}`, class: 'line' }, g);
+  const l = S('text', { x, y: RY2 + 52, 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, text: lab });
+  const s = S('text', { x, y: RY2 + 80, 'text-anchor': 'middle', class: 'mono', 'font-size': 22, 'fill-opacity': .7, text: sub });
+  return { g, l, s, x };
+};
+const up = gauge(300, 'Upstream', 'T_up'), down = gauge(1620, 'Downstream', 'T_down');
+
+// the limit readout, tied to the downstream gauge
+const lead = drawable(S('path', { d: `M1620,${RY1 - 18} L1620,470`, class: 'thin' }));
+const limLab = S('text', { x: 1620, y: 214, 'text-anchor': 'middle', class: 'lab', text: 'Limit · daily average' });
+const lim = S('text', { x: 1620, y: 420, 'text-anchor': 'middle', class: 'serif', 'font-size': 190, 'font-weight': 500, fill: '#C23B22', text: '28 °C' });
+const limLine = drawable(S('line', { x1: 1440, y1: 452, x2: 1800, y2: 452, class: 'limit' }));
+
+// ΔT as a drawing dimension between the two gauges
+const ext1 = drawable(S('line', { x1: 300, y1: RY2 + 96, x2: 300, y2: 900, class: 'thin' }));
+const ext2 = drawable(S('line', { x1: 1620, y1: RY2 + 96, x2: 1620, y2: 900, class: 'thin' }));
+const dT = dim(300, 880, 1620, 880, 'ΔT = T_down − T_up  ≤  1.25 °C', { ly: 862 });
+
+K.run(t => {
+  draw(b1, P(t, .05, 1.4, E.io)); draw(b2, P(t, .15, 1.4, E.io));
+  op(water, P(t, .5, 1));
+  flows.forEach((f, i) => { op(f, P(t, .8, 1)); f.style.strokeDashoffset = -t * (70 + i * 12); });
+  rise(riverLab, P(t, W('Garonne,') - .2, .6));
+  // downstream gauge leads: the sentence starts there
+  const gd = P(t, W('Downstream') - .1, .45, E.expo);
+  down.g.style.opacity = gd; rise(down.l, P(t, W('Downstream'), .5)); rise(down.s, P(t, W('Downstream') + .1, .5));
+  // plant draws as it is named
+  const pa = W('Golfech,') - .45;
+  plant.forEach((e, i) => draw(e, P(t, pa + i * .07, .9, E.io)));
+  rise(golf, P(t, pa + .5, .6)); rise(golfl, P(t, pa + .6, .6));
+  // the limit
+  const la = W('twenty-eight') - .25;
+  draw(lead, P(t, la - .3, .5, E.io));
+  rise(limLab, P(t, la - .1, .5));
+  const lp = P(t, la, .9, E.expo);
+  lim.style.opacity = P(t, la, .25);
+  lim.textContent = `${Math.round(20 + 8 * lp)} °C`;
+  draw(limLine, P(t, la + .5, .7, E.io));
+  // the warming: plume, mixing line, upstream gauge, then the dimension
+  const wa = W('one') - .35;
+  op(warmw, P(t, wa, 1.4, E.io));
+  plume.setAttribute('fill-opacity', .35 * P(t, wa, 1.4, E.io));
+  op(mixline, P(t, wa + .4, .5)); op(mixlab, P(t, wa + .5, .5));
+  const ua = P(t, wa - .1, .45, E.expo);
+  up.g.style.opacity = ua; rise(up.l, P(t, wa, .5)); rise(up.s, P(t, wa + .1, .5));
+  draw(ext1, P(t, wa + .3, .4, E.io)); draw(ext2, P(t, wa + .35, .4, E.io));
+  dT.set(P(t, wa + .55, 1.3, E.lin));
+});
+</script>
+</body></html>

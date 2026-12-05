@@ -1,0 +1,120 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+</head>
+<body data-scene="pipeline">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Timestral forecasts four series with ranges: upstream river temperature and flow, national demand and price. A physics engine turns temperature and flow into the downstream temperature for any power schedule."></svg>
+<script src="timing.js"></script><script src="kit.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, band, mix, lerp, wig, smooth } = K;
+const sv = K.root = document.getElementById('s');
+sv.setAttribute('viewBox', '0 -40 1920 1080');
+const X0 = 120, NOW = 620, XF = 900;
+const ROWS = [
+  { y: 250, lab: 'River temperature · upstream', w: ['temperature', 1], seed: 1, trend: -24, feeds: true },
+  { y: 420, lab: 'River flow · upstream', w: ['flow'], seed: 2.4, trend: 8, feeds: true },
+  { y: 590, lab: 'National demand', w: ['demand,'], seed: 4.1, trend: -6 },
+  { y: 760, lab: 'Day-Ahead price', w: ['prices,'], seed: 6.3, trend: -14 },
+];
+ROWS.forEach(r => {
+  const hist = [];
+  for (let x = X0; x <= NOW; x += 10) hist.push([x, r.y + wig(x, r.seed) * 22 + r.trend * (x - X0) / (NOW - X0)]);
+  r.y0 = hist[hist.length - 1][1];
+  r.hist = drawable(S('path', { d: 'M' + hist.map(p => p.join(',')).join(' L'), fill: 'none', stroke: '#17202B', 'stroke-width': 2.5 }));
+  r.label = S('text', { x: X0, y: r.y - 58, class: 'lab sm', text: r.lab });
+  const H = [0, .25, .5, .75, 1], slope = r.trend * .5;
+  r.up = H.map(h => [lerp(NOW, XF, h), r.y0 + slope * h - 42 * h]);
+  r.lo = H.map(h => [lerp(NOW, XF, h), r.y0 + slope * h + 42 * h]);
+  r.md = H.map(h => [lerp(NOW, XF, h), r.y0 + slope * h]);
+  r.cone = S('path', { fill: '#1D5C8C', 'fill-opacity': .22 });
+  r.med = S('path', { fill: 'none', stroke: '#1D5C8C', 'stroke-width': 2.5 });
+  r.end = [XF, r.y0 + slope];
+});
+const nowL = S('line', { x1: NOW, y1: 160, x2: NOW, y2: 820, stroke: '#17202B', 'stroke-width': 1.4, 'stroke-dasharray': '4 6' });
+const nowT = S('text', { x: NOW, y: 852, 'text-anchor': 'middle', class: 'lab sm', text: 'Now' });
+const ts = S('g', {});
+S('rect', { x: NOW + 28, y: 92, width: 252, height: 44, rx: 22, fill: '#17202B' }, ts);
+S('text', { x: NOW + 154, y: 122, 'text-anchor': 'middle', class: 'mono', 'font-size': 22, 'font-weight': 600, fill: '#F3EEE3', text: 'Timestral · in SQL' }, ts);
+const rangeL = S('text', { x: XF + 16, y: 770, class: 'lab sm', text: 'q10 – q90' });
+
+// the physics engine, drawn like the sheet
+const EX = 1040, EY = 250, EW = 450, EH = 250;
+const eng = drawable(S('rect', { x: EX, y: EY, width: EW, height: EH, class: 'line', 'stroke-width': 2.5 }));
+const engT = S('text', { x: EX + 26, y: EY + 52, 'font-size': 32, 'font-weight': 700, text: 'Physics engine' });
+const engS = S('text', { x: EX + 26, y: EY + 82, class: 'lab sm', text: 'Code, not a language model' });
+const f1 = S('text', { x: EX + 26, y: EY + 150, class: 'mono', 'font-size': 23, text: 'ΔT = K·P·F_A ÷ max(Q_min, Q)' });
+const f2 = S('text', { x: EX + 26, y: EY + 194, class: 'mono', 'font-size': 23, text: 'T_down = T_up + ΔT' });
+const feeds = ROWS.filter(r => r.feeds).map((r, i) => drawable(S('path', { d: `M${r.end[0] + 8},${r.end[1]} C${EX - 90},${r.end[1]} ${EX - 90},${EY + 110 + i * 60} ${EX},${EY + 110 + i * 60}`, class: 'thin', 'stroke-opacity': .8, 'stroke-width': 2 })));
+const toCo = S('text', { x: XF + 16, y: 683, class: 'lab sm', text: 'Demand, price →' });
+const toCo2 = S('text', { x: XF + 16, y: 710, class: 'lab sm', text: 'to the coordinator' });
+// power schedules to try
+const SX = EX + 170, SY = 610, SW = EW - 170, SH = 120;
+const sBox = drawable(S('rect', { x: SX, y: SY, width: SW, height: SH, class: 'thin', 'stroke-opacity': .7 }));
+const sLab = S('text', { x: SX, y: SY + SH + 40, class: 'lab sm', text: 'Power schedule · any we try' });
+const sLine = S('path', { fill: 'none', stroke: '#17202B', 'stroke-width': 3 });
+const sName = S('text', { x: SX + SW - 16, y: SY + 34, 'text-anchor': 'end', class: 'mono', 'font-size': 22, 'font-weight': 600, text: '' });
+const sFeed = drawable(S('line', { x1: SX + SW / 2, y1: SY, x2: SX + SW / 2, y2: EY + EH, class: 'thin', 'stroke-opacity': .8, 'stroke-width': 2 }));
+// output: downstream temperature against the limit
+const OX = 1590, OW = 240, OY0 = 290, OYB = 560, Y28 = 360;
+const oFeed = drawable(S('line', { x1: EX + EW, y1: EY + EH / 2, x2: OX - 20, y2: EY + EH / 2, class: 'thin', 'stroke-opacity': .8, 'stroke-width': 2 }));
+const oLab = S('text', { x: OX, y: OY0 - 52, class: 'lab sm', text: 'Downstream · T_down' });
+const oAx = drawable(S('line', { x1: OX, y1: OYB, x2: OX + OW, y2: OYB, class: 'thin' }));
+const oLim = drawable(S('line', { x1: OX, y1: Y28, x2: OX + OW, y2: Y28, class: 'limit' }));
+const oLimL = S('text', { x: OX + OW, y: Y28 - 14, 'text-anchor': 'end', class: 'mono', 'font-size': 22, 'font-weight': 600, fill: '#C23B22', text: '28 °C' });
+const defs = S('defs'); const ca = S('clipPath', { id: 'above' }, defs); S('rect', { x: 0, y: 0, width: 1920, height: Y28 }, ca);
+const oCone = S('path', { fill: '#1D5C8C', 'fill-opacity': .22 }), oOver = S('path', { fill: '#C23B22', 'fill-opacity': .55, 'clip-path': 'url(#above)' });
+const oMed = S('path', { fill: 'none', stroke: '#1D5C8C', 'stroke-width': 2.5 });
+const verdict = S('text', { x: OX, y: OYB + 44, class: 'lab sm', text: '' });
+const OH = [0, .2, .4, .6, .8, 1], ob = 500;
+const outAt = pw => ({ up: OH.map(h => [OX + OW * h, ob - pw * 200 * Math.sin(Math.PI * h * .85) - 30 * h]),
+  lo: OH.map(h => [OX + OW * h, ob - pw * 120 * Math.sin(Math.PI * h * .85) + 20 * h]),
+  md: OH.map(h => [OX + OW * h, ob - pw * 160 * Math.sin(Math.PI * h * .85) - 5 * h]) });
+const SCHED = [{ n: 'A', pw: 1 }, { n: 'B', pw: .78 }, { n: 'C', pw: .5 }];
+
+K.run(t => {
+  draw(nowL, 1); op(nowL, P(t, .2, .5)); op(nowT, P(t, .2, .5));
+  rise(ts, P(t, W('Timestral') - .1, .5, E.expo), 10);
+  // each series draws as it is named; the ranges open together on "range"
+  const ra = W('range.') - .3;
+  ROWS.forEach(r => {
+    const a = W(...r.w) - .35;
+    draw(r.hist, P(t, a, .9, E.io)); rise(r.label, P(t, a, .5));
+    const o = P(t, ra, .9, E.io);
+    const up = mix(r.md, r.up, o), lo = mix(r.md, r.lo, o);
+    const reach = P(t, a + .6, .5, E.io);
+    const cut = pts => pts.map(([x, y]) => [lerp(NOW, x, reach), y]);
+    r.cone.setAttribute('d', band(cut(up), cut(lo))); r.med.setAttribute('d', 'M' + cut(r.md).map(p => p.join(',')).join(' L'));
+    op(r.cone, reach); op(r.med, reach);
+  });
+  op(rangeL, P(t, ra + .4, .5));
+  // the physics engine takes temperature and flow
+  const ea = W('physics') - .4;
+  draw(eng, P(t, ea, .8, E.io)); rise(engT, P(t, ea + .3, .5)); rise(engS, P(t, ea + .4, .5));
+  rise(f1, P(t, ea + .6, .5)); rise(f2, P(t, ea + .8, .5));
+  feeds.forEach((f, i) => draw(f, P(t, ea + .1 + i * .08, .7, E.io)));
+  op(toCo, P(t, ea + .9, .6)); op(toCo2, P(t, ea + 1, .6));
+  // downstream output appears with "downstream"
+  const oa = W('downstream,') - .4;
+  draw(oFeed, P(t, oa, .5, E.io)); rise(oLab, P(t, oa + .2, .5));
+  draw(oAx, P(t, oa + .1, .5, E.io)); draw(oLim, P(t, oa + .3, .6, E.io)); op(oLimL, P(t, oa + .6, .4));
+  // schedules: A, then B, then C, each recomputes the downstream range
+  const sa = W('schedule') - .3, sb = W('try.') + 1.4;
+  draw(sBox, P(t, sa - .2, .6, E.io)); op(sLab, P(t, sa, .5)); draw(sFeed, P(t, sa + .2, .5, E.io));
+  const k = Math.max(0, Math.min(2, (t - sa) / ((sb - sa) / 2.6)));
+  const i0 = Math.floor(k), f = E.io(Math.min(1, (k - i0) / .45));
+  const pw = i0 >= 2 ? SCHED[2].pw : lerp(SCHED[i0].pw, SCHED[i0 + 1].pw, f);
+  const cur = SCHED[Math.min(2, Math.round(k))];
+  const lv = y => SY + SH - 18 - (SH - 46) * y;
+  sLine.setAttribute('d', `M${SX + 14},${lv(1)} L${SX + 110},${lv(1)} L${SX + 150},${lv(pw)} L${SX + SW - 14},${lv(pw)}`);
+  op(sLine, P(t, sa, .4)); sName.textContent = `Schedule ${cur.n}`; op(sName, P(t, sa, .4));
+  const out = outAt(pw), show = P(t, oa + .4, .6);
+  oCone.setAttribute('d', band(out.up, out.lo)); oOver.setAttribute('d', band(out.up, out.lo));
+  oMed.setAttribute('d', 'M' + out.md.map(p => p.join(',')).join(' L'));
+  op(oCone, show); op(oMed, show); op(oOver, show);
+  const crosses = Math.min(...out.up.map(p => p[1])) < Y28;
+  verdict.textContent = crosses ? 'Passes 28 °C' : 'Stays under 28 °C';
+  verdict.setAttribute('fill', crosses ? '#C23B22' : '#1D5C8C'); verdict.setAttribute('fill-opacity', 1);
+  op(verdict, show);
+});
+</script>
+</body></html>

@@ -1,0 +1,31 @@
+/* Shared look for the Heatwave video scenes. Paper for the world, ink for the system. */
+:root {
+  --paper: #F3EEE3; --ink: #17202B; --card: #FBF8F2;
+  --river: #1D5C8C; --river-soft: #DCE8F1; --signal: #C23B22;
+  --ink-card: #1F2A37; --river-ink: #8DB9DC; --signal-ink: #F08166; --line-ink: rgba(243, 238, 227, .28);
+}
+* { margin: 0; box-sizing: border-box }
+body { width: 1920px; height: 1080px; overflow: hidden; background: var(--paper); color: var(--ink); font-family: 'Public Sans', sans-serif }
+body.ink { background: var(--ink); color: var(--paper) }
+svg.stage { position: absolute; inset: 0; width: 1920px; height: 1080px; overflow: visible }
+svg text:not([fill]) { fill: currentColor }
+svg text { font-family: 'Public Sans', sans-serif }
+.lab { font-size: 22px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; fill-opacity: .62 }
+.lab.sm { font-size: 19px }
+.mono { font-family: 'JetBrains Mono', monospace }
+.serif { font-family: Newsreader, serif }
+.line { fill: none; stroke: var(--ink); stroke-width: 2 }
+.thin { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-opacity: .45 }
+.grid { stroke: var(--ink); stroke-opacity: .12; stroke-width: 1 }
+.dim line { stroke: var(--ink); stroke-width: 1.4 }
+.dim .head { fill: var(--ink) }
+.dimlab { font-size: 26px; font-weight: 600; font-family: 'JetBrains Mono', monospace }
+body.ink .line, body.ink .dim line { stroke: var(--paper) }
+body.ink .thin { stroke: var(--paper) }
+body.ink .grid { stroke: var(--paper) }
+body.ink .dim .head { fill: var(--paper) }
+.limit { stroke: var(--signal); stroke-width: 3; fill: none }
+body.ink .limit { stroke: var(--signal-ink) }
+.mock { position: absolute; right: 96px; top: 56px; font: 600 22px 'JetBrains Mono', monospace; letter-spacing: .02em;
+  color: var(--signal); border: 2px solid currentColor; border-radius: 999px; padding: 8px 20px }
+body.ink .mock { color: var(--signal-ink) }

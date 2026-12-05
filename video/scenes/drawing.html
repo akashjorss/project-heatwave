@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>River-cooled plant · film</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+/* One Apple-style dimensional drawing sheet of the physics engine: black on white, single light theme by design. */
+:root{--paper:#ececec;--sheet:#ffffff;--ink:#111;--ink2:#444;--ink3:#7a7a7a;--fill:#f3f3f3;--fill2:#e6e6e6;--f:'Arimo','Helvetica Neue',Helvetica,Arial,sans-serif;color-scheme:light}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f)}
+.wrap{max-width:1760px;margin:0 auto;padding:24px 16px 40px}
+.scroll{overflow-x:auto;background:var(--sheet);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+svg{display:block;width:100%;min-width:1100px;height:auto}
+.tb{background:var(--sheet);display:grid;grid-template-columns:2.2fr 1fr 1fr 1fr;margin-bottom:24px;border:1.2px solid var(--ink);border-radius:16px;overflow:hidden}
+.tb>div{border-right:.8px solid var(--ink);border-bottom:.8px solid var(--ink);padding:10px 14px;min-width:0}
+.tb>div:nth-child(4),.tb>div:nth-child(7){border-right:0}
+.tb .big{grid-row:span 2;display:flex;flex-direction:column;justify-content:space-between;gap:12px}
+.tb h1{font-weight:400;letter-spacing:.1em;font-size:clamp(28px,4vw,44px);line-height:1;margin:4px 0 0;text-transform:uppercase}
+.lbl{text-transform:uppercase;font-size:9.5px;letter-spacing:.06em;color:var(--ink2)}
+.tb .v{font-size:13px;margin-top:2px;letter-spacing:.05em;text-transform:uppercase;font-variant-numeric:tabular-nums}
+.tb .big .v{font-size:11px;color:var(--ink2);line-height:1.6}
+.tb .notes{grid-column:1/-1;border-right:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:6px 24px;font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;line-height:1.9}
+.tb .notes ol{margin:4px 0 0;padding-left:20px}
+.tb .nh{font-weight:700;font-size:13px;letter-spacing:.06em}
+.tb .nh span{font-weight:400;font-size:11.5px;margin-left:6px}
+.tb .figs{grid-column:1/-1;border-right:0;border-bottom:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px 18px}
+.tb .figs>div{border-left:.8px solid var(--ink);padding-left:14px}
+.tb .figs>div:first-child{border-left:0;padding-left:0}
+.tb .figs .v{font-size:18px;letter-spacing:.06em;text-transform:none;margin-top:4px}
+@media (max-width:640px){.tb{grid-template-columns:1fr 1fr}.tb .big{grid-column:1/-1;grid-row:auto}}
+.foot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink2);padding:10px 2px 0}
+.foot b{font-weight:700;color:var(--ink)}
+/* sheet-only mode, used to export the sheet for the deck and the video */
+body.sheet-only .wrap{max-width:none;padding:0}
+body.sheet-only .tb,body.sheet-only .foot{display:none}
+body.sheet-only .scroll{box-shadow:none}
+body.sheet-only svg{width:1700px;min-width:0}
+/* drawing */
+.border{fill:none;stroke:var(--ink);stroke-width:1.2}
+.obj{fill:var(--sheet);stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round}
+.well{fill:var(--fill);stroke:var(--ink);stroke-width:1}
+.water{fill:var(--fill);stroke:none}
+.bank{fill:none;stroke:var(--ink);stroke-width:1.6}
+.slot{fill:none;stroke:var(--ink2);stroke-width:.8;stroke-dasharray:4 3}
+.hug{fill:var(--fill2);stroke:var(--ink);stroke-width:1}
+.thin{fill:none;stroke:var(--ink);stroke-width:.8}
+.ph{fill:none;stroke:var(--ink3);stroke-width:.8;stroke-dasharray:14 3 3 3}
+.cl{fill:none;stroke:var(--ink3);stroke-width:.7;stroke-dasharray:16 3 2 3}
+.cut{stroke:var(--ink);stroke-width:2}
+.dl{stroke:var(--ink);stroke-width:.7;fill:none}
+.ext{stroke:var(--ink);stroke-width:.55;fill:none}
+.arrow{fill:var(--ink)}
+.hl{stroke:var(--ink2);stroke-width:.7}
+.kh{stroke:none}
+.env{fill:none;stroke:var(--ink);stroke-width:.8;stroke-dasharray:10 3 2 3}
+.pe{fill:none;stroke:var(--ink);stroke-width:1.6;stroke-linejoin:round}
+.ptl{fill:none;stroke:var(--ink2);stroke-width:1.2;stroke-dasharray:5 3}
+.lim{fill:none;stroke:var(--ink);stroke-width:1;stroke-dasharray:6 3}
+.dt{font:400 11px var(--f);fill:var(--ink);paint-order:stroke;stroke:var(--sheet);stroke-width:4px;stroke-linejoin:round}
+.dts{font:400 9.5px var(--f);fill:var(--ink2);letter-spacing:.06em;text-transform:uppercase;paint-order:stroke;stroke:var(--sheet);stroke-width:3px}
+.sl{font:400 9px var(--f);fill:var(--ink2);letter-spacing:.08em;text-transform:uppercase}
+.nt{font:400 11.5px var(--f);fill:var(--ink);letter-spacing:.06em;text-transform:uppercase}
+.nth{font:700 13px var(--f);fill:var(--ink);letter-spacing:.06em}
+.vt{font:400 12px var(--f);fill:var(--ink);letter-spacing:.1em;text-transform:uppercase}
+.vtb{font:400 20px var(--f);fill:var(--ink);letter-spacing:.06em}
+.nb{fill:var(--sheet);stroke:var(--ink);stroke-width:.9}
+.nbt{font:400 9.5px var(--f);fill:var(--ink)}
+.lead{stroke:var(--ink);stroke-width:.7;fill:none}
+.dot{fill:var(--ink)}
+.th{font:400 10.5px var(--f);fill:var(--ink);letter-spacing:.05em;text-transform:uppercase}
+.tc{font:400 10.5px var(--f);fill:var(--ink)}
+body.film{background:#fff;overflow:hidden}
+body.film .wrap{max-width:none;padding:0}
+body.film .tb,body.film .foot{display:none}
+body.film .scroll{box-shadow:none;overflow:hidden}
+body.film svg{width:1920px;height:1080px;min-width:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="tb">
+    <div class="big">
+      <div><div class="lbl">Physics engine · dimensional drawing</div><h1>River-cooled plant</h1></div>
+      <div class="v">How a power order becomes a downstream river temperature. Closed cooling circuit, two units.</div>
+    </div>
+    <div><div class="lbl">Dwg no.</div><div class="v">HW-PHYS-001</div></div>
+    <div><div class="lbl">Rev</div><div class="v">A · 2026-12-05</div></div>
+    <div><div class="lbl">Sheets</div><div class="v">1</div></div>
+    <div><div class="lbl">Units</div><div class="v">°C · m³/s · MW · h</div></div>
+    <div><div class="lbl">Scale</div><div class="v">Schematic unless noted</div></div>
+    <div><div class="lbl">Source</div><div class="v">heatwave/physics.py · Golfech</div></div>
+    <div class="notes">
+      <div><span class="nh">NOTES:<span>(UNLESS OTHERWISE SPECIFIED)</span></span><ol>
+        <li>Do not scale from screen. Read the variables.</li>
+        <li>Temperatures in °C, flows in m³/s, power in MW, time in hours.</li>
+        <li>Plan and section are schematics. Reach lengths are [TBD].</li></ol></div>
+      <div><span class="nh" aria-hidden="true">&nbsp;</span><ol start="4">
+        <li>Every quantity is a code (TU, Q, PT, ΔT…). Values and formulas are in the tables.</li>
+        <li>Forecast inputs TU, Q and TA are Timestral quantiles q10 / q50 / q90.</li>
+        <li>Values from the Golfech calibration in heatwave/physics.py.</li>
+        <li>Grayscale by design.</li></ol></div>
+    </div>
+    <div class="figs">
+      <div><div class="lbl">K · k-plant</div><div class="v">0.0318</div></div>
+      <div><div class="lbl">PM · p-max</div><div class="v">2620</div></div>
+      <div><div class="lbl">QM · q-min</div><div class="v">35</div></div>
+      <div><div class="lbl">DM · dt-max</div><div class="v">1.25</div></div>
+      <div><div class="lbl">TX · t-down-max</div><div class="v">28.0</div></div>
+      <div><div class="lbl">ΔT · dt</div><div class="v">K·PT·FA ÷ max(QM, Q)</div></div>
+      <div><div class="lbl">TD · t-down</div><div class="v">TU + ΔT</div></div>
+    </div>
+  </header>
+  <div class="sheetwrap"><div class="scroll"><svg id="sh1" viewBox="0 0 1700 1060" role="img" aria-label="Single sheet: plan of the river reach, section through the closed cooling circuit, exploded model stack, river heating versus flow, power order response, tower air factor, variable tables"></svg></div>
+  <div class="foot"><span>2026-12-05 &nbsp;|&nbsp; River-cooled plant reference</span><span><b>Golfech calibration, physics engine</b> &nbsp;|&nbsp; 1</span></div></div>
+</div>
+
+<script>
+(function(){
+if (location.search.includes('sheet')) document.body.classList.add('sheet-only');
+/* film mode: every element gets a draw window; seek(t) is a pure function of time */
+const MODE=(location.search.match(/mode=(\w+)/)||[])[1]||'',FILM=MODE==='film'||MODE==='zoomB';if(FILM)document.body.classList.add('film');
+let W=null;const REG=[],LIFT=[];function at(s,st,d){W={s:s,st:st,d:d,i:0}}
+const clamp01=v=>Math.max(0,Math.min(1,v)),lerp=(a,b,p)=>a+(b-a)*p,eio=p=>p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2,eo=p=>1-Math.pow(1-p,3);
+const NS='http://www.w3.org/2000/svg';let sv,A,HAT,uid=0;
+function mk(t,a,p){const e=document.createElementNS(NS,t);for(const k in a)if(a[k]!=null)e.setAttribute(k,a[k]);(p||sv).appendChild(e);if(FILM&&W&&!(p&&/^(defs|marker|pattern)$/.test(p.tagName))&&!/^(defs|marker|pattern|g)$/.test(t)){REG.push({el:e,s:W.s+W.i*W.st,d:W.d});W.i++}return e}
+function tx(x,y,s,c,a,p){const t=mk('text',Object.assign({x:x,y:y,class:c||'dt'},a||{}),p);t.textContent=s;return t}
+function rr(x,y,w,h,r,c){return mk('rect',{x:x,y:y,width:w,height:h,rx:r,class:c})}
+function begin(id){sv=document.getElementById(id);sv.innerHTML='';const n=uid++;const d=mk('defs',{});const m=mk('marker',{id:'ar'+n,viewBox:'0 0 10 10',refX:10,refY:5,markerWidth:7,markerHeight:7,orient:'auto-start-reverse',markerUnits:'userSpaceOnUse'},d);mk('path',{d:'M0,1.7 L10,5 L0,8.3 z',class:'arrow'},m);
+ const pt=mk('pattern',{id:'hat'+n,width:5,height:5,patternUnits:'userSpaceOnUse',patternTransform:'rotate(45)'},d);mk('line',{x1:0,y1:0,x2:0,y2:5,class:'hl'},pt);A='url(#ar'+n+')';HAT='url(#hat'+n+')';rr(20,20,1660,1020,16,'border')}
+function dimH(x1,x2,y,e1,e2,l,o){o=o||{};[[x1,e1],[x2,e2]].forEach(([x,e])=>{if(e==null)return;const s=Math.sign(y-e)||1;mk('line',{x1:x,y1:e+s*3,x2:x,y2:y+s*5,class:'ext'})});
+ if(x2-x1>=28)mk('line',{x1:x1,y1:y,x2:x2,y2:y,class:'dl','marker-start':A,'marker-end':A});else{mk('line',{x1:x1-13,y1:y,x2:x1,y2:y,class:'dl','marker-end':A});mk('line',{x1:x2+13,y1:y,x2:x2,y2:y,class:'dl','marker-end':A});mk('line',{x1:x1,y1:y,x2:x2,y2:y,class:'dl'})}
+ tx((x1+x2)/2+(o.dx||0),(o.below?y+13:y-4)+(o.dy||0),l,o.c||'dt',{'text-anchor':'middle'})}
+function dimV(y1,y2,x,e1,e2,l,o){o=o||{};[[y1,e1],[y2,e2]].forEach(([y,e])=>{if(e==null)return;const s=Math.sign(x-e)||1;mk('line',{x1:e+s*3,y1:y,x2:x+s*5,y2:y,class:'ext'})});
+ mk('line',{x1:x,y1:y1,x2:x,y2:y2,class:'dl','marker-start':A,'marker-end':A});
+ const c=(y1+y2)/2;if(o.side){const r=o.side==='r';tx(r?x+6:x-6,c+4,l,o.c||'dt',{'text-anchor':r?'start':'end'})}else tx(x-5,c,l,o.c||'dt',{'text-anchor':'middle',transform:'rotate(-90 '+(x-5)+' '+c+')'})}
+function callout(px,py,ex,ey,l,dir,c){const s=dir||(ex>=px?1:-1);mk('circle',{cx:px,cy:py,r:1.8,class:'dot'});mk('polyline',{points:px+','+py+' '+ex+','+ey+' '+(ex+s*10)+','+ey,class:'lead'});tx(ex+s*14,ey+4,l,c||'dt',{'text-anchor':s>0?'start':'end'})}
+function nb(x,y,n){mk('rect',{x:x-6,y:y-6,width:12,height:12,class:'nb'});tx(x,y+3.5,String(n),'nbt',{'text-anchor':'middle'})}
+function title(x,y,t,s){tx(x,y,t,'vt',{'text-anchor':'middle'});if(s)tx(x,y+14,s,'dts',{'text-anchor':'middle'})}
+function notes(list){const NX=50,NY=58;tx(NX,NY,'NOTES:','nth');tx(NX+62,NY,'(UNLESS OTHERWISE SPECIFIED)','nt');
+ list.forEach(([n,t],i)=>{const y=NY+30+i*24;if(n){nb(NX+6,y-4,n);tx(NX+22,y,t,'nt')}else tx(NX,y,t,'nt')})}
+function table(x,y,ttl,rows){const ws=[44,92,118],rh=17;tx(x,y-8,ttl,'vt');
+ const all=[['Code','Variable','Value']].concat(rows);all.forEach((r,i)=>{let cx2=x;r.forEach((c,j)=>{mk('rect',{x:cx2,y:y+i*rh,width:ws[j],height:rh,class:'thin'});tx(cx2+(j?ws[j]/2:6),y+i*rh+12,c,i?'tc':'th',{'text-anchor':j?'middle':'start'});cx2+=ws[j]})});return y+all.length*rh+36}
+function gauge(x,y){mk('circle',{cx:x,cy:y,r:7,class:'obj'});mk('line',{x1:x-5,y1:y-5,x2:x+5,y2:y+5,class:'thin'});mk('line',{x1:x-5,y1:y+5,x2:x+5,y2:y-5,class:'thin'})}
+function line(pts,c,a){return mk('polyline',Object.assign({points:pts.map(p=>p.join(',')).join(' '),class:c},a||{}))}
+
+/* Golfech calibration, heatwave/physics.py */
+const K=0.0318,PM=2620,QM=35,DM=1.25,KPM=K*PM,QSTAR=KPM/DM;
+
+/* plan of the river reach, k = scale */
+function plan(ox,oy,k){const X=v=>ox+v*k,Y=v=>oy+v*k;
+ mk('rect',{x:X(20),y:Y(230),width:750*k,height:80*k,class:'water'});
+ mk('line',{x1:X(20),y1:Y(230),x2:X(770),y2:Y(230),class:'bank'});
+ mk('line',{x1:X(20),y1:Y(310),x2:X(770),y2:Y(310),class:'bank'});
+ mk('line',{x1:X(10),y1:Y(270),x2:X(780),y2:Y(270),class:'cl'});
+ mk('line',{x1:X(36),y1:Y(270),x2:X(128),y2:Y(270),class:'dl','marker-end':A});tx(X(82),Y(262),'Q','dt',{'text-anchor':'middle'});
+ mk('rect',{x:X(250),y:Y(40),width:340*k,height:140*k,rx:6,class:'ph'});tx(X(258),Y(54),'Site boundary','sl');
+ rr(X(282),Y(72),110*k,34*k,2,'hug');tx(X(337),Y(92),'Hall','sl',{'text-anchor':'middle'});
+ [[310,'U1'],[368,'U2']].forEach(([x,l])=>{mk('circle',{cx:X(x),cy:Y(142),r:20*k,class:'obj'});tx(X(x),Y(145),l,'sl',{'text-anchor':'middle'})});
+ [[462,'CT1'],[540,'CT2']].forEach(([x,l])=>{mk('circle',{cx:X(x),cy:Y(112),r:36*k,class:'obj'});mk('circle',{cx:X(x),cy:Y(112),r:22*k,class:'cl'});tx(X(x),Y(115),l,'sl',{'text-anchor':'middle'})});
+ [[300,'Intake'],[560,'Outfall']].forEach(([x,l])=>{mk('line',{x1:X(x),y1:Y(180),x2:X(x),y2:Y(230),class:'thin'});mk('line',{x1:X(x+8),y1:Y(180),x2:X(x+8),y2:Y(230),class:'thin'});tx(X(x-6),Y(208),l,'sl',{'text-anchor':'end'})});
+ mk('path',{d:`M${X(564)},${Y(232)} L${X(700)},${Y(232)} L${X(700)},${Y(308)} C${X(650)},${Y(290)} ${X(600)},${Y(250)} ${X(572)},${Y(236)} Z`,class:'env'});
+ mk('line',{x1:X(700),y1:Y(218),x2:X(700),y2:Y(322),class:'ph'});tx(X(706),Y(252),'Full mixing','sl');
+ gauge(X(100),Y(230));gauge(X(735),Y(310));
+ mk('line',{x1:X(462),y1:Y(56),x2:X(462),y2:Y(168),class:'cl'});[56,168].forEach(v=>{mk('line',{x1:X(462)-7,y1:Y(v),x2:X(462)+7,y2:Y(v),class:'cut'});tx(X(462)+11,Y(v)+4,'A','dt')});
+ callout(X(100),Y(223),X(130),Y(190),'TU · Q',1);nb(X(80),Y(212),1);
+ callout(X(565),Y(85),X(610),Y(22),'PT · heat to air',1);nb(X(501),Y(60),4);
+ callout(X(620),Y(240),X(650),Y(200),'ΔT ≤ DM',1);nb(X(640),Y(290),2);
+ callout(X(735),Y(317),X(705),Y(345),'TD ≤ TX',-1);nb(X(758),Y(292),3);
+ dimH(X(100),X(304),Y(372),Y(237),Y(230),'L1');dimH(X(304),X(564),Y(372),null,Y(230),'L2');dimH(X(564),X(700),Y(372),null,Y(322),'L3');
+ dimV(Y(230),Y(310),X(778),X(770),X(770),'WR',{side:'r'});
+ title(X(390),Y(410),'Plan · river reach','Schematic · not to scale · flow left to right');}
+
+/* section A-A through the closed cooling circuit */
+function section(ox,oy){const X=v=>ox+v,Y=v=>oy+v;
+ mk('path',{d:`M${X(27)},${Y(256)} L${X(123)},${Y(256)} L${X(110)},${Y(290)} L${X(40)},${Y(290)} Z`,class:'water'});
+ mk('polyline',{points:`${X(0)},${Y(250)} ${X(25)},${Y(250)} ${X(40)},${Y(290)} ${X(110)},${Y(290)} ${X(125)},${Y(250)} ${X(500)},${Y(250)}`,class:'obj',style:'fill:none'});
+ mk('line',{x1:X(27),y1:Y(256),x2:X(123),y2:Y(256),class:'thin'});tx(X(75),Y(278),'River','sl',{'text-anchor':'middle'});
+ mk('rect',{x:X(125),y:Y(250),width:375,height:12,fill:HAT,class:'kh'});
+ mk('path',{d:`M${X(160)},${Y(250)} C${X(180)},${Y(180)} ${X(186)},${Y(140)} ${X(176)},${Y(95)}`,class:'obj',style:'fill:none'});
+ mk('path',{d:`M${X(300)},${Y(250)} C${X(280)},${Y(180)} ${X(274)},${Y(140)} ${X(284)},${Y(95)}`,class:'obj',style:'fill:none'});
+ mk('line',{x1:X(230),y1:Y(85),x2:X(230),y2:Y(262),class:'cl'});
+ mk('line',{x1:X(172),y1:Y(200),x2:X(288),y2:Y(200),class:'slot'});tx(X(202),Y(194),'Spray','sl',{'text-anchor':'middle'});
+ mk('rect',{x:X(166),y:Y(232),width:128,height:18,class:'well'});tx(X(230),Y(244),'Basin','sl',{'text-anchor':'middle'});
+ ['M200,92 C190,60 210,40 195,15','M230,90 C240,55 220,35 235,8','M260,92 C275,60 255,40 270,15'].forEach(d=>mk('path',{d:d.replace(/(\d+),(\d+)/g,(m,a,b)=>X(+a)+','+Y(+b)),class:'ph'}));
+ callout(X(262),Y(30),X(300),Y(22),'Heat to air · FA',1);nb(X(286),Y(46),4);
+ rr(X(330),Y(185),50,45,2,'hug');tx(X(355),Y(211),'Cond','sl',{'text-anchor':'middle'});
+ mk('rect',{x:X(410),y:Y(170),width:60,height:80,class:'obj'});mk('path',{d:`M${X(410)},${Y(170)} A30,30 0 0 1 ${X(470)},${Y(170)}`,class:'obj'});tx(X(440),Y(214),'Unit','sl',{'text-anchor':'middle'});
+ line([[X(410),Y(200)],[X(381),Y(200)]],'dl',{'marker-end':A});
+ line([[X(330),Y(200)],[X(289),Y(200)]],'dl',{'marker-end':A});
+ line([[X(294),Y(240)],[X(355),Y(240)],[X(355),Y(231)]],'dl',{'marker-end':A});
+ line([[X(60),Y(256)],[X(60),Y(236)],[X(165),Y(236)]],'dl',{'marker-end':A});tx(X(112),Y(230),'Make-up','dts',{'text-anchor':'middle'});
+ line([[X(166),Y(246)],[X(90),Y(246)],[X(90),Y(255)]],'ptl',{'marker-end':A});
+ callout(X(90),Y(258),X(140),Y(285),'Blowdown · residual heat · ΔT',1);nb(X(120),Y(270),2);
+ title(X(255),Y(318),'Section A–A · closed cooling circuit','Schematic · not to scale');}
+
+/* exploded model stack */
+function stack(){const tX=290,base=880,dz=34;
+ const L=['Forecasts · TU Q TA','Power order · P','Reactor · D1 RD RU','Rejection · PT lag','River · ΔT','Check · TD ≤ TX, ΔT ≤ DM'];
+ L.forEach((lab,i)=>{const f=base-i*dz;const g=mk('g',{transform:`matrix(.94,.17,-.34,.47,${tX},${f})`});if(FILM){LIFT.push({g:g,f:f,s:5.75+i*.1});at(5.15+i*.1,.03,.45)}
+  mk('rect',{x:0,y:0,width:260,height:160,class:i===L.length-1?'well':'obj','vector-effect':'non-scaling-stroke'},g);
+  if(i===0)[[120,90,60],[125,105,90],[130,120,115]].forEach(([a,b,c])=>mk('polyline',{points:`30,${a} 120,${b} 230,${c}`,class:'thin','vector-effect':'non-scaling-stroke'},g));
+  if(i===L.length-1){mk('rect',{x:0,y:0,width:260,height:40,fill:HAT,class:'kh'},g);mk('line',{x1:0,y1:40,x2:260,y2:40,class:'lim','vector-effect':'non-scaling-stroke'},g)}
+  if(FILM)at(6.85+i*.07,.02,.35);const px=tX-.34*160,py=f+.47*160;mk('polyline',{points:`${px},${py} ${px-10},${py} 226,${py}`,class:'lead'});mk('circle',{cx:px,cy:py,r:1.8,class:'dot'});
+  tx(222,py+4,lab,'dts',{'text-anchor':'end'})});
+ if(FILM)at(7.3,.05,.4);title(385,1012,'Exploded view · model stack','One hourly step · read bottom to top');}
+
+/* detail A: river heating vs flow at full power */
+function detA(ox,oy){const X=v=>ox+v,Y=v=>oy+v,qx=q=>X(40+q*1.5),dy=d=>Y(230-d*80),f=q=>KPM/Math.max(QM,q);
+ mk('rect',{x:X(40),y:dy(2.5),width:300,height:(2.5-DM)*80,fill:HAT,class:'kh'});tx(X(290),dy(2.05),'ΔT > DM','dts',{'text-anchor':'middle'});
+ mk('line',{x1:X(40),y1:Y(230),x2:X(345),y2:Y(230),class:'thin'});mk('line',{x1:X(40),y1:Y(230),x2:X(40),y2:dy(2.62),class:'thin'});
+ mk('line',{x1:X(40),y1:dy(DM),x2:X(340),y2:dy(DM),class:'lim'});
+ [QM,QSTAR,85].forEach(q=>mk('line',{x1:qx(q),y1:Y(230),x2:qx(q),y2:dy(f(q)),class:'ph'}));
+ const pts=[];for(let q=0;q<=200;q+=2.5)pts.push([qx(q),dy(f(q))]);line(pts,'pe');
+ [[0,'0'],[QM,'QM'],[QSTAR,'Q*'],[85,'QV']].forEach(([q,l])=>tx(qx(q),Y(244),l,'dts',{'text-anchor':'middle'}));
+ tx(X(345),Y(258),'Q · m³/s','dts',{'text-anchor':'end'});tx(X(34),dy(DM)+3,'DM','dts',{'text-anchor':'end'});tx(X(34),Y(233),'0','dts',{'text-anchor':'end'});tx(X(46),dy(2.6)+4,'ΔT · °C','dts');
+ callout(qx(QSTAR),dy(DM),X(165),Y(92),'Q*  where ΔT = DM',1);
+ callout(qx(130),dy(f(130)),X(250),Y(160),'PT = PM · FA = 1',1);
+ title(X(190),Y(275),'Detail A · river heating vs flow','Full power · Q axis 1.5 px per m³/s');}
+
+/* detail B: power order response */
+function detB(ox,oy){const X=v=>ox+v,Y=v=>oy+v,tt=t=>X(40+t*320/24),py=p=>Y(230-p*1.8);
+ const PE=[[0,100],[3,100],[5,50],[14,50],[14+50/6.5,100],[24,100]];
+ const pe=t=>{for(let i=1;i<PE.length;i++){const[a,pa]=PE[i-1],[b,pb]=PE[i];if(t<=b)return pa+(pb-pa)*(t-a)/(b-a)}return 100};
+ mk('rect',{x:X(40),y:py(20),width:320,height:36,fill:HAT,class:'kh'});tx(X(200),py(10)+3,'Keep-out · 0 < P < PL','dts',{'text-anchor':'middle'});
+ mk('line',{x1:X(40),y1:Y(230),x2:X(365),y2:Y(230),class:'thin'});mk('line',{x1:X(40),y1:Y(230),x2:X(40),y2:py(108),class:'thin'});
+ [[2,'Order'],[13,'Return']].forEach(([t,l])=>{mk('line',{x1:tt(t),y1:py(20),x2:tt(t),y2:Y(46),class:'ph'});tx(tt(t),Y(40),l,'dts',{'text-anchor':'middle'})});
+ const th=[];let p=100;for(let t=0;t<=24.001;t+=.25){if(t>0)p+= (1-Math.exp(-.25/2))*(pe(t)-p);th.push([tt(t),py(p)])}line(th,'ptl');
+ line(PE.map(([t,v])=>[tt(t),py(v)]),'pe');
+ dimH(tt(2),tt(3),Y(66),null,null,'D1',{below:true});
+ callout(tt(4),py(75),tt(6.5),py(86),'RD',1);
+ const pAt=t=>th[Math.round(t*4)][1];callout(tt(6),pAt(6),tt(7.6),py(70),'PT · lag τ',1);
+ callout(tt(18),py(50+6.5*4),tt(19.6),py(57),'RU',1);
+ [[100,'P0'],[50,'P1'],[20,'PL'],[0,'0']].forEach(([v,l])=>tx(X(34),py(v)+3,l,'dts',{'text-anchor':'end'}));
+ [[0,'0'],[12,'12'],[24,'24 h']].forEach(([t,l])=>tx(tt(t),Y(244),l,'dts',{'text-anchor':'middle'}));
+ line([[X(262),Y(12)],[X(284),Y(12)]],'pe');tx(X(290),Y(15),'P · electric','dts');
+ line([[X(262),Y(26)],[X(284),Y(26)]],'ptl');tx(X(290),Y(29),'PT · thermal','dts');
+ nb(X(352),py(20)-10,5);
+ title(X(200),Y(275),'Detail B · power order response','Schematic levels · rates from table');}
+
+/* detail C: tower air factor */
+function detC(ox,oy){const X=v=>ox+v,Y=v=>oy+v,ta=t=>X(40+(t-20)*8),fy=v=>Y(100-(v-1)*400);
+ mk('line',{x1:X(40),y1:Y(100),x2:X(245),y2:Y(100),class:'thin'});mk('line',{x1:X(40),y1:Y(100),x2:X(40),y2:Y(36),class:'thin'});
+ mk('line',{x1:ta(33),y1:Y(100),x2:ta(33),y2:Y(60),class:'ph'});
+ line([[ta(20),fy(1)],[ta(33),fy(1)],[ta(45),fy(1+.012*12)]],'pe');
+ tx(ta(33),Y(113),'TS','dts',{'text-anchor':'middle'});tx(X(250),Y(104),'TA · °C','dts');tx(X(34),Y(103),'1','dts',{'text-anchor':'end'});tx(X(46),Y(40),'FA','dts');
+ callout(ta(40),fy(1+.012*7),X(185),Y(50),'Slope CA',-1);nb(ta(33)+10,Y(70),4);
+ title(X(470),Y(62),'Detail C · tower air factor','FA = 1 + CA · max(0, TA − TS)');}
+
+at(7.1,0,1.3);begin('sh1');at(7.5,.05,.4);
+notes([[1,'TU and Q come from upstream gauges; Timestral forecasts them.'],
+ [2,'Closed circuit: ΔT is the heat left in the river, not all of PT.'],
+ [3,'Limits apply downstream, after full mixing.'],
+ [4,'Above TS the towers lose efficiency; FA scales ΔT up.'],
+ [5,'No steady power between 0 and PL; below PL a unit shuts down.'],
+ [6,'TE = 30.0 (2006 order, art. 22); at 29.0 support water is released.'],
+ [0,'Do not scale. Reach lengths are [TBD]; plan is a schematic.'],
+ [0,'Values: heatwave/physics.py, Golfech. °C · m³/s · MW · h.']]);
+at(.15,.028,.45);plan(600,50,1);at(3.3,.12,.5);
+rr(600,490,780,44,0,'thin');tx(800,518,'ΔT = K · PT · FA ÷ max(QM, Q)','vtb',{'text-anchor':'middle'});mk('line',{x1:1010,y1:496,x2:1010,y2:528,class:'thin'});tx(1195,518,'TD = TU + ΔT ≤ TX','vtb',{'text-anchor':'middle'});
+at(4.4,.035,.4);section(50,320);
+stack();
+at(7.6,.025,.45);detA(600,552);
+at(8.0,.02,.45);const DB0=REG.length;detB(990,552);const DB1=REG.length;
+at(8.6,.03,.4);detC(600,870);
+at(8.3,.004,.3);
+{let y=table(1410,86,'River',[['TU','t-up','fcst q10–q90'],['Q','flow','fcst q10–q90'],['QM','q-min-clamp','35'],['QV','q-vigilance','85'],['Q*','q-at-dt-max','K·PM÷DM = '+QSTAR.toFixed(1)]]);
+ y=table(1410,y,'Plant',[['N','units','2'],['PN','p-unit','1310'],['PM','p-max','N·PN = 2620'],['PL','p-min-unit','0.20·PN = 262'],['K','k-plant','0.0318']]);
+ y=table(1410,y,'Limits',[['TX','t-down-max','28.0'],['DM','dt-max','1.25'],['TE','t-exceptional','30.0 [6]']]);
+ y=table(1410,y,'Air',[['TA','t-air','fcst q10–q90'],['TS','t-air-knee','33'],['CA','c-air','0.012'],['FA','f-air','1+CA·max(0,TA−TS)']]);
+ y=table(1410,y,'Dynamics',[['D1','dispatch-lag','1'],['RD','ramp-down','25 %PN per h'],['RU','ramp-up','6.5 %PN per h'],['τ','tau-th','2'],['NA','day-ahead','≥ 12']]);
+ y=table(1410,y,'Derived',[['ΔT','dt','K·PT·FA÷max(QM,Q)'],['TD','t-down','TU + ΔT']]);
+ table(1410,y,'Reach',[['L1','gauge-intake','[TBD]'],['L2','intake-out','[TBD]'],['L3','mixing','[TBD]'],['WR','river-width','[TBD]']]);}
+if(FILM){
+ const cam=mk('g',{id:'cam'});[...sv.childNodes].forEach(n=>{if(n!==cam&&n.tagName!=='defs')cam.appendChild(n)});
+ sv.setAttribute('viewBox','-100 0 1900 1060');
+ REG.forEach(r=>{const e=r.el,cs=getComputedStyle(e),dashed=cs.strokeDasharray&&cs.strokeDasharray!=='none',noStroke=cs.stroke==='none'||parseFloat(cs.strokeWidth)===0,marker=e.getAttribute('marker-end')||e.getAttribute('marker-start');
+  if(e.tagName==='text'||dashed||noStroke||marker||e.classList.contains('dot')){r.k='f';e.style.opacity=0}
+  else{r.k='d';e.setAttribute('pathLength',1);e.style.strokeDasharray='1 2';e.style.strokeDashoffset=1;r.fill=cs.fill!=='none';if(r.fill)e.style.fillOpacity=0}});
+ const CAMF=[{t:0,cx:1100,cy:175,z:3.4},{t:2.3,cx:1085,cy:190,z:3.2},{t:4.3,cx:990,cy:290,z:1.7},{t:5.0,cx:960,cy:300,z:1.65},{t:6.6,cx:330,cy:650,z:1.55},{t:7.4,cx:340,cy:660,z:1.5},{t:9.6,cx:850,cy:530,z:1.0},{t:14,cx:850,cy:530,z:.985}];
+ const CAMB=[{t:0,cx:850,cy:530,z:1},{t:.6,cx:850,cy:530,z:1},{t:2.6,cx:1180,cy:690,z:2.5},{t:14,cx:1180,cy:690,z:2.62}];
+ window.seek=t=>{const K=MODE==='zoomB'?CAMB:CAMF,et=MODE==='zoomB'?99:t;
+  let k=K.length-1;for(let i=0;i<K.length-1;i++){if(t<K[i+1].t){k=i;break}}
+  const a=K[k],b=K[Math.min(k+1,K.length-1)],p=b.t>a.t?eio(clamp01((t-a.t)/(b.t-a.t))):1;
+  const z=Math.exp(lerp(Math.log(a.z),Math.log(b.z),p)),cx=lerp(a.cx,b.cx,p),cy=lerp(a.cy,b.cy,p);
+  cam.setAttribute('transform',`translate(${850-cx*z} ${530-cy*z}) scale(${z})`);
+  /* zoomB: Detail B redraws in order while the narrator explains it (lag, ramp, river lag) */
+  const DBK=6.2/Math.max(.1,(DB1-DB0)*.02);
+  REG.forEach((r,i)=>{const inB=MODE==='zoomB'&&i>=DB0&&i<DB1,q=inB?clamp01((t-(2.5+(r.s-8.0)*DBK))/(r.d*1.6)):clamp01((et-r.s)/r.d);if(r.k==='d'){r.el.style.strokeDashoffset=1-eio(q);if(r.fill)r.el.style.fillOpacity=clamp01((q-.55)/.45)}else r.el.style.opacity=eo(q)});
+  LIFT.forEach(L=>{const q=eio(clamp01((et-L.s)/.9));L.g.setAttribute('transform',`matrix(.94,.17,-.34,.47,290,${lerp(880,L.f,q)})`)});};
+ window.seek(0);
+}
+})();
+</script>
+</body>
+</html>

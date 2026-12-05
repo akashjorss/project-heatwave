@@ -1,0 +1,92 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+</head>
+<body data-scene="summer">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Golfech unit 2 output, 15 June to early August 2026: three stops, 22 June to 2 July, 9 to 26 July, and 29 July to 1 August, from EDF REMIT notices. During the second stop unit 1 was in maintenance, so the site produced nothing."></svg>
+<script src="timing.js"></script><script src="kit.js"></script><script src="summer_data.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, lerp, clamp } = K;
+const sv = K.root = document.getElementById('s');
+const defs = S('defs');
+// stops from the sources on screen; day 0 = 15 June 2026
+const D0 = new Date(Date.UTC(2026, 5, 15)), DAYS = 54, X0 = 170, X1 = 1750, YT = 400, YB = 720;
+const X = d => X0 + (X1 - X0) * d / DAYS, Y = mw => YB - (YB - YT) * mw / 1300;
+// stop windows from EDF REMIT notices (UTC); the trace below is unit 2's hourly available power
+const STOPS = [{ a: 7.91, b: 17.71, lab: 'Stop 1 · 22 Jun – 2 Jul' }, { a: 24.35, b: 41.02, lab: 'Stop 2 · 9 – 26 Jul' }, { a: 44.91, b: 47.57, lab: 'Stop 3 · 29 Jul – 1 Aug' }];
+const pts = UNIT2;
+const d = 'M' + pts.map(([x, m]) => `${X(x).toFixed(1)},${Y(m).toFixed(1)}`).join(' L');
+
+S('text', { x: 140, y: 150, class: 'lab', text: 'Golfech · unit 2 output · summer 2026' });
+const head = S('text', { x: 140, y: 260, class: 'serif', 'font-size': 96, 'font-weight': 500, text: '' });
+const sub = S('text', { x: 146, y: 310, class: 'lab', text: 'In five weeks, to stay under the limit' });
+
+// grid and axis
+const grid = [1300, 0].map(m => S('line', { x1: X0, y1: Y(m), x2: X1, y2: Y(m), class: 'grid' }));
+const gl = [S('text', { x: X1 + 16, y: Y(1300) + 8, class: 'mono', 'font-size': 22, 'fill-opacity': .6, text: '1,300 MW' }),
+            S('text', { x: X1 + 16, y: Y(0) + 8, class: 'mono', 'font-size': 22, 'fill-opacity': .6, text: '0' })];
+const ticks = [[0, '15 Jun'], [16, '1 Jul'], [30, '15 Jul'], [47, '1 Aug']].map(([dd, l]) => [
+  S('line', { x1: X(dd), y1: YB, x2: X(dd), y2: YB + 10, class: 'thin' }),
+  S('text', { x: X(dd), y: YB + 42, 'text-anchor': 'middle', 'font-size': 22, 'fill-opacity': .65, text: l })]).flat();
+
+// stop blocks (behind the trace)
+const hatch = S('pattern', { id: 'hatch', width: 12, height: 12, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+S('line', { x1: 0, y1: 0, x2: 0, y2: 12, stroke: '#17202B', 'stroke-width': 2, 'stroke-opacity': .35 }, hatch);
+const fade = S('linearGradient', { id: 'open' }, defs);
+S('stop', { offset: '0%', 'stop-color': '#C23B22', 'stop-opacity': .14 }, fade); S('stop', { offset: '100%', 'stop-color': '#C23B22', 'stop-opacity': 0 }, fade);
+STOPS.forEach((s, i) => {
+  s.w = (s.open ? X(48.5) : X(s.b)) - X(s.a);
+  s.rect = S('rect', { x: X(s.a), y: YT - 10, width: s.w, height: YB - YT + 10, fill: s.open ? 'url(#open)' : '#C23B22', 'fill-opacity': s.open ? 1 : .14 });
+  s.t = S('text', { x: X(s.a) + 10, y: YT - 24, class: 'lab sm', fill: '#C23B22', 'fill-opacity': 1, text: s.lab });
+});
+const s2 = STOPS[1];
+const maint = S('rect', { 'clip-path': 'url(#reveal)', x: X(s2.a), y: YT - 10, width: X(s2.b) - X(s2.a), height: YB - YT + 10, fill: 'url(#hatch)' });
+const maintL = S('text', { x: (X(s2.a) + X(s2.b)) / 2, y: YT + 74, 'text-anchor': 'middle', class: 'lab sm', text: 'Unit 1 already in maintenance', style: 'paint-order:stroke;stroke:#F3EEE3;stroke-width:12px' });
+const zero = S('text', { x: (X(s2.a) + X(s2.b)) / 2, y: YT + 190, 'text-anchor': 'middle', class: 'serif', 'font-size': 50, 'font-weight': 600, fill: '#C23B22', text: 'Site output: 0 MW', style: 'paint-order:stroke;stroke:#F3EEE3;stroke-width:14px' });
+
+// the trace, revealed by the playhead
+const clip = S('clipPath', { id: 'reveal' }, defs);
+const clipR = S('rect', { x: 0, y: 0, width: 0, height: 1080 }, clip);
+const tr = S('path', { d, fill: 'none', stroke: '#1D5C8C', 'stroke-width': 4, 'stroke-linejoin': 'round', 'clip-path': 'url(#reveal)' });
+const trLab = S('text', { x: X0, y: Y(1300) - 18, class: 'lab sm', fill: '#1D5C8C', 'fill-opacity': 1, text: 'Unit 2' });
+const ph = S('line', { x1: 0, y1: YT - 60, x2: 0, y2: YB, stroke: '#17202B', 'stroke-width': 1.5 });
+const phl = S('text', { x: 0, y: YT - 70, 'text-anchor': 'middle', class: 'mono', 'font-size': 24, 'font-weight': 600, text: '' });
+const after = S('text', { x: X1, y: YB + 80, 'text-anchor': 'end', class: 'lab sm', text: 'Unit 2 available power · EDF REMIT notices' });
+const src = S('text', { x: 140, y: 930, class: 'lab sm', 'fill-opacity': .5, text: 'Sources: EDF REMIT notices (units 1 and 2); AFP via Connaissance des énergies; Euronews' });
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug'];
+
+K.run(t => {
+  const ga = .2;
+  [...grid, ...gl, ...ticks].forEach(e => op(e, P(t, ga, .6)));
+  // the playhead runs through the sentence that counts the stops
+  const sa = W('stopped') - .6, sb = W('limit.') + .2;
+  const day = 45.6 * P(t, sa, sb - sa, E.io);
+  const px = X(day);
+  clipR.setAttribute('width', px);
+  op(trLab, P(t, ga + .3, .5));
+  ph.setAttribute('x1', px); ph.setAttribute('x2', px); phl.setAttribute('x', px);
+  const dt = new Date(D0.getTime() + Math.floor(day) * 864e5);
+  phl.textContent = `${dt.getUTCDate()} ${MON[dt.getUTCMonth()]}`;
+  const phOn = P(t, sa - .3, .3) * (1 - P(t, sb + .4, .4));
+  op(ph, phOn); op(phl, phOn);
+  let n = 0;
+  STOPS.forEach((s, i) => {
+    const on = P(t, sa + (sb - sa) * 0 + 0, 0) && day >= s.a ? 1 : 0;
+    if (day >= s.a) n++;
+    // each block opens with the trace as it falls
+    const p = clamp((day - s.a) / .9);
+    s.rect.setAttribute('width', clamp(px - X(s.a), 0, s.w));
+    s.rect.style.opacity = p; s.t.style.opacity = p;
+  });
+  head.textContent = n === 0 ? '' : `${['', 'One stop', 'Two stops', 'Three stops'][n]}`;
+  rise(head, P(t, sa + .3, .4), 10); rise(sub, P(t, W('weeks') - .1, .5));
+  // second sentence: isolate stop 2
+  const fa = W('second') - .2, focus = P(t, fa, .6, E.io);
+  STOPS.forEach((s, i) => { if (i !== 1) { s.rect.style.opacity *= 1 - .7 * focus; s.t.style.opacity *= 1 - .7 * focus; } });
+  op(maint, focus); rise(maintL, P(t, fa + .3, .5));
+  const za = P(t, W('nothing.') - .3, .5, E.expo);
+  zero.style.opacity = za; zero.style.transformOrigin = `${(X(s2.a) + X(s2.b)) / 2}px ${YT + 170}px`; zero.style.transform = `scale(${.92 + .08 * za})`;
+  op(after, P(t, sb, .6)); op(src, P(t, sb + .2, .6));
+});
+</script>
+</body></html>

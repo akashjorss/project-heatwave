@@ -1,0 +1,84 @@
+{
+  "note": "Voice-over, one line per scene. Scenes key their animation to words in their line (K.W('word') in scenes/*.html), so if you change a line, keep the words a scene uses or update the scene. Numbers that are still placeholders are never read aloud. Optional per scene: min (shortest length, s) and tail (hold after the line, s).",
+  "scenes": [
+    {
+      "id": "heat",
+      "page": "heat.html",
+      "tail": 1.0,
+      "text": "June 2026. A record heatwave hits France. On the twenty-fourth, the country has its hottest day on record, and more than half of it is on red alert. Rivers warm, and reactors go offline: on the Seine, on the Rhône, on the Garonne."
+    },
+    {
+      "id": "opener",
+      "page": "drawing.html?mode=film",
+      "min": 13.0,
+      "text": "Each of these plants is cooled by a river: it takes water in and gives it back warmer. How much warmer depends on its power, and on how much water the river carries."
+    },
+    {
+      "id": "limit",
+      "page": "limit.html",
+      "tail": 1.0,
+      "text": "Downstream of Golfech, on the Garonne, the river must stay under twenty-eight degrees. And the plant may warm it by one and a quarter degrees, at most."
+    },
+    {
+      "id": "summer",
+      "page": "summer.html",
+      "tail": 1.0,
+      "text": "At Golfech, unit two stopped three times in five weeks to stay under that limit. During the second stop, the whole site produced nothing."
+    },
+    {
+      "id": "climate",
+      "page": "climate.html",
+      "tail": 1.0,
+      "text": "And this is not a one-off. Around Golfech, summers are about two degrees warmer than in the nineteen-eighties."
+    },
+    {
+      "id": "physicsB",
+      "page": "drawing.html?mode=zoomB",
+      "min": 11.0,
+      "text": "And the cut always comes late. An order takes an hour to start, power comes down over hours, and the river lags behind. Wait until it reads twenty-eight degrees, and you are already late."
+    },
+    {
+      "id": "title",
+      "page": "title.html",
+      "tail": 1.0,
+      "text": "We're team Heatwave. We forecast French rivers a day or two ahead, so a plant can plan its power cut before the river passes the limit."
+    },
+    {
+      "id": "pipeline",
+      "page": "pipeline.html",
+      "tail": 1.4,
+      "text": "Timestral forecasts what nobody controls: the river's temperature and flow upstream, national demand, and prices, each with a range. A physics engine works out the temperature downstream, for any power schedule we try."
+    },
+    {
+      "id": "agents",
+      "page": "agents.html",
+      "tail": 1.4,
+      "text": "One agent per plant watches its own river: it queries ClickHouse, calls Timestral, and runs the physics. A national coordinator on Mistral Large 4 weighs their reports against demand and prices. A critic looks for what could be wrong. And nothing happens until a person approves."
+    },
+    {
+      "id": "run",
+      "page": "run.html",
+      "tail": 1.2,
+      "text": "A real replay: Golfech, the eighteenth of July 2022, using only what was known that night. Timestral forecasts the river for two days, and what really happened stayed inside its range for forty-four hours out of forty-eight. Downstream, the daily mean sits right at the limit, a one-in-three risk. The agent holds full power, flags it, and leaves the call to a person."
+    },
+    {
+      "id": "backtest",
+      "page": "backtest.html",
+      "tail": 1.0,
+      "text": "We replay the whole heatwave against a baseline, the same hour a week earlier, and we keep our misses. On Bastille Day, demand fell by up to nine gigawatts, and our first replay missed it. Now the critic checks the calendar."
+    },
+    {
+      "id": "stack",
+      "page": "stack.html",
+      "tail": 1.0,
+      "text": "Every forecast and every decision lands in ClickHouse, and every run is traced in Langfuse, step by step, and scored."
+    },
+    {
+      "id": "end",
+      "page": "endcard.html",
+      "min": 5.5,
+      "caption": false,
+      "text": "Heatwave. See the river coming."
+    }
+  ]
+}

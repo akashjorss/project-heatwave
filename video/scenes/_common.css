@@ -1,0 +1,5 @@
+* { margin: 0; box-sizing: border-box }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #17202B; color: #F3EEE3; font-family: 'Public Sans', sans-serif }
+@keyframes fade { from { opacity: 0 } }
+@keyframes rise { from { opacity: 0; transform: translateY(14px) } }
+@keyframes draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }

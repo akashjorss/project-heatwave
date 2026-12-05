@@ -1,0 +1,92 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+.tbl { font: 500 22px 'JetBrains Mono', monospace }
+.span { font: 400 20px 'JetBrains Mono', monospace }
+</style></head>
+<body class="ink" data-scene="stack">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Forecasts and decisions are written to ClickHouse tables. Each run is traced in Langfuse, span by span, step by step, and scored: asn_physics_compliance 0.70, scored by code; the critic score needs a live run."></svg>
+<script src="timing.js"></script><script src="kit.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, lerp, clamp } = K;
+const sv = K.root = document.getElementById('s');
+const T = (x, y, text, a = {}, parent) => S('text', { x, y, text, ...a }, parent);
+const PAPER = '#F3EEE3', RIV = '#8DB9DC', SIG = '#F08166', INK = '#17202B';
+
+// ---------- ClickHouse: tables, rows arriving
+const L = S('g', {});
+T(140, 190, 'ClickHouse', { 'font-size': 46, 'font-weight': 700 }, L);
+T(140, 228, 'One database · every row kept', { class: 'lab sm' }, L);
+const TABLES = [['source_records', 0], ['v_river_temperature', 0], ['v_edf_thermal_limits', 0], ['timestral_forecasts', 'forecast'], ['agent_decisions', 'decision'], ['v_backtest_summary', 0]];
+const LX = 600, LR = 880, RW = 12, RG = 5, M = Math.floor((LR - LX) / (RW + RG)) + 2;
+const tabs = TABLES.map(([name, w], i) => {
+  const y = 310 + i * 86, g = S('g', {});
+  S('rect', { x: 140, y: y - 36, width: 760, height: 66, rx: 10, fill: '#1F2A37', stroke: 'rgba(243,238,227,.14)' }, g);
+  const tx = T(166, y + 6, name, { class: 'tbl', fill: PAPER, 'fill-opacity': .75 }, g);
+  const rows = []; for (let j = 0; j < M; j++) rows.push(S('rect', { x: 0, y: y - 14, width: RW, height: 26, rx: 3, fill: w ? RIV : PAPER, 'fill-opacity': 0 }, g));
+  return { g, tx, rows, w, y, rate: w ? 0 : .9 + (i % 3) * .5, seed: i };
+});
+const LANE = S('clipPath', { id: 'lane' }, S('defs')); S('rect', { x: LX, y: 0, width: LR - LX + 4, height: 1080 }, LANE);
+tabs.forEach(t => t.rows.forEach(r => r.setAttribute('clip-path', 'url(#lane)')));
+
+// ---------- Langfuse: the trace of one run
+const RX = 1020, BX0 = 1450, BX1 = 1780;
+const R = S('g', {});
+T(RX, 190, 'Langfuse', { 'font-size': 46, 'font-weight': 700 }, R);
+T(RX, 228, 'Every run, traced', { class: 'lab sm' }, R);
+// span tree: names from agent/heatwave_agent.py; bar lengths are schematic
+const SP = [['heatwave_dispatch_cycle', 0, 0, 1, PAPER], ['plant_agent.golfech', 1, .02, .38, RIV], ['rules_and_physics.golfech', 2, .04, .3, RIV],
+  ['plant_agent.tricastin', 1, .03, .36, RIV], ['national_coordinator', 1, .4, .7, PAPER], ['mistral.large4.coordinator', 2, .42, .66, PAPER],
+  ['critic_gatekeeper', 1, .71, .97, SIG], ['mistral.large4.critic', 2, .76, .95, SIG]];
+const spans = SP.map(([n, d, a, b, c], i) => {
+  const y = 290 + i * 44, g = S('g', {});
+  if (d) S('path', { d: `M${RX + (d - 1) * 28 + 8},${y - 34} L${RX + (d - 1) * 28 + 8},${y - 6} L${RX + d * 28 - 4},${y - 6}`, fill: 'none', stroke: PAPER, 'stroke-opacity': .25 }, g);
+  T(RX + d * 28, y, n, { class: 'span', fill: PAPER, 'fill-opacity': d ? .7 : 1 }, g);
+  const bar = S('rect', { x: lerp(BX0, BX1, a), y: y - 16, width: 0, height: 18, rx: 4, fill: c, 'fill-opacity': d ? .85 : .35 });
+  return { g, bar, a, b };
+});
+const cost = S('g', {});
+S('line', { x1: RX, y1: 640, x2: BX1, y2: 640, stroke: PAPER, 'stroke-opacity': .18 }, cost);
+T(RX, 684, 'Measured', { class: 'lab sm' }, cost); T(RX + 130, 684, '2.9 s', { class: 'mono', 'font-size': 24, 'font-weight': 600 }, cost);
+T(RX + 230, 684, 'Database, Timestral and physics · LLM calls not timed yet', { 'font-size': 19, 'fill-opacity': .65 }, cost);
+const EV = [['asn_physics_compliance', 'Scored by code · rules R1–R6'], ['uncertainty_tradeoff_score', 'Scored by the critic']].map(([n, s], i) => {
+  const x = RX + i * 390, y = 716, g = S('g', {});
+  S('rect', { x, y, width: 370, height: 112, rx: 12, fill: '#1F2A37', stroke: i ? SIG : RIV, 'stroke-width': 2 }, g);
+  T(x + 22, y + 40, n, { class: 'mono', 'font-size': 20, 'font-weight': 600 }, g);
+  T(x + 22, y + 70, s, { 'font-size': 19, 'fill-opacity': .65 }, g);
+  T(x + 22, y + 98, i ? 'Needs a live run' : 'Score 0.70', { class: 'mono', 'font-size': 19, fill: i ? SIG : RIV }, g);
+  return g;
+});
+
+K.run(t => {
+  // left arrives first, rows already flowing; the named tables light up on their words
+  rise(L, P(t, .2, .7, E.expo), 16);
+  tabs.forEach((tb, i) => {
+    rise(tb.g, P(t, .3 + i * .07 * (1 - i * .08), .6, E.expo), 12);
+    const on = tb.w ? P(t, W(tb.w) - .2, .4) : 1;
+    tb.tx.setAttribute('fill', tb.w && on > .5 ? RIV : PAPER); tb.tx.setAttribute('fill-opacity', tb.w ? .75 + .25 * on : .75);
+    const rate = tb.w ? 4.5 : tb.rate, start = tb.w ? W(tb.w) - .2 : .6 + tb.seed * .13;
+    const n = Math.max(0, (t - start) * rate), whole = Math.floor(n), f = E.expo(clamp((n - whole) * 2.2));
+    tb.rows.forEach((r, j) => {
+      const idx = whole - j; if (idx < 0) { r.setAttribute('fill-opacity', 0); return; }
+      const x = LR - RW - (j - 1 + f) * (RW + RG) + (j === 0 ? 0 : 0);
+      r.setAttribute('x', j === 0 ? lerp(LR + 30, LR - RW, f) : x);
+      const fade = clamp((x - LX) / 120);
+      r.setAttribute('fill-opacity', (tb.w ? .9 : .28) * fade * (j === 0 ? f : 1));
+    });
+  });
+  // the trace: one run grows across its spans, then cost, then the two scores
+  const ta = W('traced') - .5, te = W('step') + .3;
+  rise(R, P(t, ta - .2, .6, E.expo), 16);
+  const now = lerp(0, 1, P(t, ta, te - ta, E.io));
+  spans.forEach((s, i) => {
+    rise(s.g, P(t, ta + i * .06 * (1 - i * .06), .5), 8);
+    const x0 = lerp(BX0, BX1, s.a), x1 = lerp(BX0, BX1, Math.min(s.b, Math.max(s.a, now)));
+    s.bar.setAttribute('width', Math.max(0, x1 - x0)); op(s.bar, now > s.a ? 1 : 0);
+  });
+  rise(cost, P(t, W('step') - .2, .5, E.expo), 10);
+  EV.forEach((g, i) => rise(g, P(t, W('scored') - .3 + i * .18, .6, E.expo), 14));
+});
+</script>
+</body></html>

@@ -1,0 +1,64 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+</head>
+<body data-scene="climate">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="June-to-August mean temperature in the weatherbench cell containing Golfech, 1979 to 2018. The 1979–88 average is 20.4 °C, the 2009–18 average 22.4 °C: 2.0 °C warmer. Hottest summers: 2003 and 2017."></svg>
+<script src="timing.js"></script><script src="kit.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, dim, clamp } = K;
+const sv = K.root = document.getElementById('s');
+const defs = S('defs');
+// data: the deck's chart (weatherbench_hourly, our query); x = 100 + 25·(year − 1979), y = 408 − 92·(°C − 20)
+const DATA = '100,379.5 125,426.4 150,370.3 175,368.4 200,328.9 225,405.2 250,325.2 275,303.1 300,376.7 325,416.3 350,260.8 375,300.4 400,233.2 425,472.4 450,367.5 475,148.6 500,197.3 525,356.5 550,418.1 575,270.9 600,279.2 625,285.6 650,224.0 675,305.9 700,85.1 725,163.3 750,129.2 775,137.5 800,289.3 825,279.2 850,145.8 875,235.0 900,245.2 925,135.7 950,290.2 975,269.1 1000,119.1 1025,173.4 1050,96.1 1075,194.6'
+  .split(' ').map(p => p.split(',').map(Number));
+const k = 1.25, TX = 95, TY = 180;
+const sx = x => TX + k * x, sy = y => TY + k * y, yC = c => sy(408 - 92 * (c - 20));
+S('text', { x: 140, y: 150, class: 'lab', text: 'Summers around Golfech · June–August mean' });
+const year = S('text', { x: 1780, y: 200, 'text-anchor': 'end', class: 'serif', 'font-size': 150, 'font-weight': 500, text: '1979' });
+const grid = [20, 22, 24].map(c => [S('line', { x1: sx(96), y1: yC(c), x2: sx(1084), y2: yC(c), class: 'grid' }),
+  S('text', { x: sx(84), y: yC(c) + 8, 'text-anchor': 'end', class: 'mono', 'font-size': 22, 'fill-opacity': .6, text: `${c} °C` })]).flat();
+const xl = [[1979, 100], [1990, 375], [2000, 625], [2010, 875], [2018, 1075]].map(([y, x]) => S('text', { x: sx(x), y: sy(500) + 40, 'text-anchor': 'middle', 'font-size': 22, 'fill-opacity': .65, text: y }));
+
+const clip = S('clipPath', { id: 'wipe' }, defs);
+const cr = S('rect', { x: 0, y: 0, width: 0, height: 1080 }, clip);
+const g = S('g', { 'clip-path': 'url(#wipe)' });
+S('polyline', { points: DATA.map(([x, y]) => `${sx(x)},${sy(y)}`).join(' '), fill: 'none', stroke: '#1D5C8C', 'stroke-width': 3, 'stroke-linejoin': 'round' }, g);
+DATA.forEach(([x, y]) => S('circle', { cx: sx(x), cy: sy(y), r: 6, fill: '#1D5C8C', stroke: '#F3EEE3', 'stroke-width': 2 }, g));
+const HOT = [[700, 85.1, '2003 · 23.5 °C'], [1050, 96.1, '2017 · 23.4 °C']].map(([x, y, l]) => ({
+  x: sx(x), c: S('circle', { cx: sx(x), cy: sy(y), r: 10, fill: '#C23B22', stroke: '#F3EEE3', 'stroke-width': 3 }),
+  l: S('text', { x: sx(x), y: sy(y) - 26, 'text-anchor': 'middle', 'font-size': 24, 'font-weight': 700, fill: '#C23B22', text: l }) }));
+
+// decade averages and the shift between them, drawn like a dimension
+const bar1 = drawable(S('line', { x1: sx(92), y1: sy(370), x2: sx(333), y2: sy(370), stroke: '#17202B', 'stroke-width': 5, 'stroke-linecap': 'round' }));
+const bar2 = drawable(S('line', { x1: sx(842), y1: sy(190.4), x2: sx(1083), y2: sy(190.4), stroke: '#17202B', 'stroke-width': 5, 'stroke-linecap': 'round' }));
+const b1l = S('text', { x: sx(92), y: sy(370) + 40, 'font-size': 24, 'font-weight': 600, text: '1979–88 · 20.4 °C', style: 'paint-order:stroke;stroke:#F3EEE3;stroke-width:10px' });
+const b2l = S('text', { x: sx(842), y: sy(190.4) - 22, 'font-size': 24, 'font-weight': 600, text: '2009–18 · 22.4 °C', style: 'paint-order:stroke;stroke:#F3EEE3;stroke-width:10px' });
+const DX = sx(1150);
+const e1 = drawable(S('line', { x1: sx(340), y1: sy(370), x2: DX + 14, y2: sy(370), class: 'thin', 'stroke-dasharray': '6 6' }));
+const e2 = drawable(S('line', { x1: sx(1090), y1: sy(190.4), x2: DX + 14, y2: sy(190.4), class: 'thin' }));
+const dd = dim(DX, sy(370), DX, sy(190.4), '', {});
+const big = S('text', { x: DX + 36, y: (sy(370) + sy(190.4)) / 2 + 26, class: 'serif', 'font-size': 84, 'font-weight': 600, fill: '#C23B22', text: '+2.0 °C' });
+const src = S('text', { x: 140, y: 930, class: 'lab sm', 'fill-opacity': .5, text: 'weatherbench_hourly · 2 m temperature · cell centred at 42.2° N 0° E · our query' });
+
+K.run(t => {
+  grid.forEach(e => op(e, P(t, .1, .6))); xl.forEach(e => op(e, P(t, .2, .6)));
+  // forty summers pass from the first word to "warmer"
+  const wa = .7, wb = W('warmer') - .2;
+  const p = P(t, wa, wb - wa, E.io);
+  const edge = sx(92) + (sx(1090) - sx(92)) * p;
+  cr.setAttribute('width', edge);
+  year.textContent = 1979 + Math.round(39 * clamp((edge - sx(100)) / (sx(1075) - sx(100))));
+  op(year, P(t, wa - .3, .4));
+  HOT.forEach(h => { const q = clamp((edge - h.x) / 30); h.c.style.opacity = q; h.c.style.transformOrigin = `${h.x}px 0`; rise(h.l, P(t, wa + (wb - wa) * 0 + 0, 0) * q, 8); });
+  // the shift: two averages, then the dimension between them
+  const da = W('two') - .5;
+  draw(bar1, P(t, da, .6, E.io)); draw(bar2, P(t, da + .15, .6, E.io));
+  rise(b1l, P(t, da + .3, .5)); rise(b2l, P(t, da + .45, .5));
+  draw(e1, P(t, da + .5, .5, E.io)); draw(e2, P(t, da + .55, .5, E.io));
+  dd.set(P(t, da + .8, 1, E.lin));
+  const bp = P(t, da + 1.2, .6, E.expo); big.style.opacity = bp; big.style.transform = `translateX(${(1 - bp) * -18}px)`;
+  op(src, P(t, 1, .6) * .9);
+});
+</script>
+</body></html>

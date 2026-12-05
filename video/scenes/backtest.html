@@ -1,0 +1,95 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>.ns { vector-effect: non-scaling-stroke }</style>
+</head>
+<body data-scene="backtest">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Hourly national demand in July 2022 (RTE) and the baseline, the same hour one week earlier. On 14 July, a national holiday, demand was up to 8.7 GW lower than a week earlier, and our first replay missed it. The critic now checks the calendar."></svg>
+<script src="timing.js"></script><script src="kit.js"></script><script src="backtest_data.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, lerp, clamp } = K;
+const sv = K.root = document.getElementById('s');
+const T = (x, y, text, a = {}, parent) => S('text', { x, y, text, ...a }, parent);
+const RIV = '#1D5C8C', SIG = '#C23B22';
+
+const hl = T(140, 128, 'Backtest · July 2022', { class: 'lab' });
+const hd = T(140, 200, 'We keep our misses.', { class: 'serif', 'font-size': 68, 'font-weight': 500 });
+const sch = T(1780, 128, 'Source: RTE éCO2mix · hourly, Paris time', { 'text-anchor': 'end', class: 'lab sm' });
+
+// the camera group: calendar and chart share one x scale, day 1 → 32
+const outer = S('g', {}), view = S('clipPath', { id: 'view' }, S('defs'));
+S('rect', { x: 0, y: 228, width: 1920, height: 552 }, view); outer.setAttribute('clip-path', 'url(#view)');
+const cam = S('g', {}, outer);
+const X0 = 140, X1 = 1780, dx = d => X0 + (X1 - X0) * (d - 1) / 31;
+const CY = 262, CH = 54;
+const DOW = 'FSSMTWT'; // 1 July 2022 was a Friday
+const cells = [];
+for (let d = 1; d <= 31; d++) {
+  const g = S('g', {}, cam), x = dx(d), w = dx(d + 1) - x, k = (d - 1) % 7;
+  const r = S('rect', { x: x + 2, y: CY, width: w - 4, height: CH, rx: 6, fill: k === 1 || k === 2 ? '#E4DED2' : '#FBF8F2', stroke: '#17202B', 'stroke-opacity': .18, class: 'ns' }, g);
+  T(x + w / 2, CY - 10, DOW[k], { 'text-anchor': 'middle', 'font-size': 15, 'fill-opacity': .5 }, g);
+  T(x + w / 2, CY + 35, String(d), { 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 600 }, g);
+  cells.push({ g, r });
+}
+// demand, hour by hour: a daily cycle, lower at weekends, and the holiday on the 14th
+// real demand: d = day of July (1.0 = 1 July 00:00, Paris time), hourly, linear between hours
+const YB = 740, gy = mw => YB - (mw - 28000) / 30000 * 300;
+const mwAt = d => { const h = (d - 1) * 24 + 7 * 24 - 2, i = Math.floor(h), f = h - i, a = DEMAND.mw, at = k => a[Math.max(0, Math.min(a.length - 1, k))]; return at(i) * (1 - f) + at(i + 1) * f; };
+const dem = d => gy(mwAt(d)), base7 = d => gy(mwAt(d - 7));
+const line = (f, a, b) => { const o = []; for (let d = a; d <= b + 1e-6; d += 1 / 24) o.push(dx(d).toFixed(1) + ',' + f(d).toFixed(1)); return 'M' + o.join(' L'); };
+S('line', { x1: X0, y1: YB, x2: X1, y2: YB, class: 'thin ns' }, cam);
+const grid = [30, 40, 50].map(g => { const gg = S('g', {}, cam); S('line', { x1: X0, y1: gy(g * 1000), x2: X1, y2: gy(g * 1000), class: 'grid ns' }, gg); T(X0 - 12, gy(g * 1000) + 6, g + ' GW', { 'text-anchor': 'end', 'font-size': 17, 'fill-opacity': .55 }, gg); return gg; });
+const clip = S('clipPath', { id: 'ph' }, S('defs')); const clipR = S('rect', { x: X0, y: 0, width: 0, height: 1080 }, clip);
+const fd = i => 13 + (i + 2) / 24, FI = [...FIRST.q50.keys()];
+const base = S('path', { d: line(base7, 1, 31.95), fill: 'none', stroke: '#17202B', 'stroke-opacity': .16, 'stroke-width': 9, 'stroke-linecap': 'round', class: 'ns', 'clip-path': 'url(#ph)' }, cam);
+const actual = S('path', { d: line(dem, 1, 31.95), fill: 'none', stroke: '#17202B', 'stroke-width': 2.5, class: 'ns', 'clip-path': 'url(#ph)' }, cam);
+const gap = S('path', { d: (() => { const a = [], b = []; FI.filter(i => fd(i) >= 14 && fd(i) <= 15).forEach(i => { a.push([dx(fd(i)), gy(FIRST.q50[i])]); b.unshift([dx(fd(i)), dem(fd(i))]); }); return 'M' + a.concat(b).map(p => p.join(',')).join(' L') + ' Z'; })(), fill: SIG, 'fill-opacity': .22 }, cam);
+const fq = k => FI.map(i => [dx(fd(i)), gy(FIRST[k][i])]);
+const fband = S('path', { d: K.band(fq('q90'), fq('q10')), fill: RIV, 'fill-opacity': .18 }, cam);
+const first = drawable(S('path', { d: 'M' + fq('q50').map(p => p.map(v => v.toFixed(1)).join(',')).join(' L'), fill: 'none', stroke: RIV, 'stroke-width': 3, class: 'ns' }, cam));
+const ph = S('line', { x1: 0, y1: CY - 28, x2: 0, y2: YB, stroke: RIV, 'stroke-width': 2, class: 'ns' }, cam);
+
+// screen-space layer: legend, the miss, the critic
+const leg = [['Demand · actual', { stroke: '#17202B', 'stroke-width': 2.5 }], ['Baseline · same hour, a week earlier', { stroke: '#17202B', 'stroke-opacity': .16, 'stroke-width': 9, 'stroke-linecap': 'round' }], ['Our first replay', { stroke: RIV, 'stroke-width': 3 }]]
+  .map(([l, st], i) => { const g = S('g', {}), x = [140, 450, 1020][i]; S('line', { x1: x, y1: 815, x2: x + 36, y2: 815, ...st }, g); T(x + 50, 822, l, { class: 'lab sm' }, g); return g; });
+const miss = S('g', {});
+T(1420, 850, '14 July · national holiday', { 'font-size': 32, 'font-weight': 700, fill: SIG }, miss);
+T(1420, 892, 'Up to 8.7 GW below a week earlier', { 'font-size': 26, fill: SIG }, miss);
+T(1420, 926, 'Our first replay missed it by 9.3 GW', { 'font-size': 26, fill: SIG }, miss);
+const lead = S('path', { fill: 'none', stroke: SIG, 'stroke-width': 1.5 }), dot = S('circle', { r: 5, fill: SIG });
+const chipPos = S('g', {}), chip = S('g', {}, chipPos);
+S('rect', { x: -165, y: -24, width: 330, height: 48, rx: 24, fill: '#17202B' }, chip);
+const tick = drawable(S('path', { d: 'M-143,0 L-135,8 L-121,-9', fill: 'none', stroke: '#F08166', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, chip));
+T(-107, 8, 'Critic · calendar check', { 'font-size': 22, 'font-weight': 700, fill: '#F3EEE3' }, chip);
+
+K.run(t => {
+  rise(hl, P(t, .3, .5)); op(sch, P(t, .5, .5));
+  rise(hd, P(t, W('misses.') - .3, .7, E.expo), 18);
+  // calendar arrives as one row; the playhead replays the month
+  cells.forEach((c, i) => rise(c.g, P(t, .4 + i * .012 * (1 - i * .015), .5, E.expo), 10));
+  const sa = W('replay') - .1, se = W('misses.') + .2;
+  const day = lerp(1, 32, P(t, sa, se - sa, E.io));
+  clipR.setAttribute('width', dx(day) - X0);
+  ph.setAttribute('x1', dx(day)); ph.setAttribute('x2', dx(day)); op(ph, P(t, sa, .3) * (1 - P(t, se, .4)));
+  const hot = P(t, W('Bastille'), .3) > .5;
+  cells.forEach((c, i) => { c.r.setAttribute('stroke', i === 13 && hot ? SIG : '#17202B'); c.r.setAttribute('stroke-opacity', i === 13 && hot ? 1 : Math.abs(day - (i + 1.5)) < .5 ? .9 : .18); c.r.setAttribute('stroke-width', i === 13 && hot ? 2.5 : 1); });
+  op(leg[0], P(t, sa + .2, .5)); op(leg[1], P(t, W('baseline') - .2, .5)); op(base, P(t, W('baseline') - .3, .6));
+  // Bastille Day: the camera pushes in on the 14th, then pulls back for the critic
+  const z = P(t, W('Bastille') - .4, 1.5, E.io) * (1 - P(t, W('Now') - .3, 1.3, E.io));
+  const k = Math.exp(lerp(0, Math.log(2.0), z)), fx = dx(14.5), fy = 595;
+  const tx = lerp(0, 860 - fx * k, z), ty = lerp(0, 500 - fy * k, z);
+  const scr = (x, y) => [x * k + tx, y * k + ty];
+  cam.setAttribute('transform', `translate(${tx},${ty}) scale(${k})`);
+  // the first replay misses it; the gap is the miss
+  draw(first, P(t, W('first') - .4, 1, E.io)); op(fband, P(t, W('first') - .2, .6)); op(leg[2], P(t, W('first') - .2, .5));
+  op(gap, P(t, W('missed') - .2, .6)); grid.forEach(g => op(g, P(t, sa, .5) * (1 - z)));
+  const [px, py] = scr(dx(14 + 8 / 24), dem(14 + 8 / 24));
+  lead.setAttribute('d', `M1410,840 L1390,840 L${px + 6},${py + 6}`); dot.setAttribute('cx', px); dot.setAttribute('cy', py);
+  const mo = P(t, W('demand') - .2, .5); op(miss, mo); op(lead, mo); op(dot, mo);
+  // the critic now checks the calendar
+  const [cx, cy] = scr(dx(14.5), CY + CH + 40);
+  chipPos.setAttribute('transform', `translate(${cx},${cy})`);
+  rise(chip, P(t, W('critic') - .3, .5, E.expo), 8); draw(tick, P(t, W('calendar.') - .1, .4, E.io));
+});
+</script>
+</body></html>

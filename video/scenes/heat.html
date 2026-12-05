@@ -1,0 +1,108 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+.river { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round }
+.hex { fill: url(#heat); stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round }
+.plant-ring { fill: var(--paper); stroke: var(--ink); stroke-width: 2.5 }
+.off { font: 700 20px 'JetBrains Mono', monospace; fill: var(--paper); letter-spacing: .06em }
+</style></head>
+<body data-scene="heat">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Map of France. Its rivers warm and three nuclear plants go offline: Nogent-sur-Seine, Bugey and Golfech."></svg>
+<script src="timing.js"></script><script src="kit.js"></script><script src="france.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, smooth, lerp, clamp, dim } = K;
+const sv = K.root = document.getElementById('s');
+
+// ---- defs: heat gradient inside the hexagon
+const defs = S('defs');
+const rg = S('radialGradient', { id: 'heat', cx: '55%', cy: '62%', r: '70%' }, defs);
+const st1 = S('stop', { offset: '0%', 'stop-color': '#E8573A' }, rg), st2 = S('stop', { offset: '100%', 'stop-color': '#F3EEE3' }, rg);
+
+// ---- left column: the date, the record, the alert
+const T = (x, y, cls, text, extra = {}) => S('text', { x, y, class: cls, text, ...extra });
+const month = T(140, 300, 'serif', 'June 2026', { 'font-size': 132, 'font-weight': 500 });
+const rec = T(146, 360, 'lab', 'Record heatwave · France');
+const day = T(140, 500, 'serif', '24 June', { 'font-size': 76, 'font-weight': 500 });
+const dayl = T(146, 548, 'lab sm', 'Hottest day since records began, in 1947');
+// red-alert gauge: more than half of the 96 departments (exact count not reported, so the bar ends soft)
+const gy = 650, gx = 146, gw = 560;
+const gl = T(gx, gy - 22, 'lab sm', 'Departments on red alert');
+const gbase = S('rect', { x: gx, y: gy, width: gw, height: 26, rx: 4, fill: '#17202B', 'fill-opacity': .08 });
+const gg = S('linearGradient', { id: 'gfade' }, defs);
+S('stop', { offset: '0%', 'stop-color': '#C23B22' }, gg); S('stop', { offset: '82%', 'stop-color': '#C23B22' }, gg); S('stop', { offset: '100%', 'stop-color': '#C23B22', 'stop-opacity': 0 }, gg);
+const gfill = S('rect', { x: gx, y: gy, width: 0, height: 26, rx: 4, fill: 'url(#gfade)' });
+const half = S('line', { x1: gx + gw / 2, y1: gy - 8, x2: gx + gw / 2, y2: gy + 34, stroke: '#17202B', 'stroke-width': 2 });
+const halfl = S('g');
+const more = T(gx, gy + 84, 'serif', 'More than half of 96', { 'font-size': 44, 'font-weight': 500, fill: '#C23B22' });
+
+// ---- France: mainland and Corsica (Natural Earth, see france.js)
+const hex = drawable(S('path', { d: FRANCE.outline + ' ' + FRANCE.corsica, class: 'hex' }));
+const clip = S('clipPath', { id: 'fr' }, defs); S('path', { d: FRANCE.outline }, clip);
+hex.style.fillOpacity = 0;
+const hexl = T(1530, 902, 'lab sm', 'Map: Natural Earth', { 'text-anchor': 'end' });
+
+const RV = {
+  seine: { pts: [[1345, 455], [1290, 392], [1232, 352], [1170, 333], [1100, 300], [1030, 262]], plant: [1278, 382], name: 'Nogent-sur-Seine', river: 'Seine', lx: 1570, ly: 290, word: 'Seine' },
+  rhone: { pts: [[1475, 520], [1422, 545], [1388, 585], [1381, 655], [1375, 745], [1366, 838]], plant: [1414, 553], name: 'Bugey', river: 'Rhône', lx: 1600, ly: 520, word: 'Rhône' },
+  garonne: { pts: [[1092, 872], [1086, 800], [1042, 746], [977, 692], [920, 652], [842, 622]], plant: [1044, 748], name: 'Golfech', river: 'Garonne', lx: 600, ly: 780, word: 'Garonne' },
+};
+for (const k in RV) {
+  const r = RV[k];
+  r.path = drawable(S('path', { d: FRANCE.rivers[k], class: 'river', stroke: '#1D5C8C', 'clip-path': 'url(#fr)' }));
+  const [px, py] = r.plant = FRANCE.plants[k];
+  r.lead = drawable(S('path', { d: `M${px},${py} L${r.lx > px ? r.lx - 14 : r.lx + 150},${r.ly - 9}`, class: 'thin' }));
+  r.g = S('g', {});
+  r.halo = S('circle', { cx: px, cy: py, r: 16, fill: '#C23B22', 'fill-opacity': 0 }, r.g);
+  r.ring = S('circle', { cx: px, cy: py, r: 11, class: 'plant-ring' }, r.g);
+  r.core = S('circle', { cx: px, cy: py, r: 5, fill: '#17202B' }, r.g);
+  const anchor = 'start';
+  r.lab = T(r.lx, r.ly, '', r.name, { 'font-size': 28, 'font-weight': 700, 'text-anchor': anchor });
+  r.sub = T(r.lx, r.ly + 28, 'lab sm', `on the ${r.river}`, { 'text-anchor': anchor });
+  const ow = 112, ox = anchor === 'middle' ? r.lx - ow / 2 : r.lx, oy = r.ly + 44;
+  r.offg = S('g', {});
+  S('rect', { x: ox, y: oy, width: ow, height: 32, rx: 16, fill: '#C23B22' }, r.offg);
+  S('text', { x: ox + ow / 2, y: oy + 22, class: 'off', 'text-anchor': 'middle', text: 'OFFLINE' }, r.offg);
+}
+const src = T(146, 902, 'lab sm', 'Sources: Météo-France and EDF, via Euronews, 25 June 2026', { 'fill-opacity': .5 });
+
+// river colour: blue → warm as the rivers heat up
+const warmCol = p => `rgb(${Math.round(lerp(29, 214, p))},${Math.round(lerp(92, 96, p))},${Math.round(lerp(140, 52, p))})`;
+
+K.run(t => {
+  // the map draws first, quietly, under the date
+  draw(hex, P(t, .1, 1.6, E.io));
+  hex.style.fillOpacity = P(t, W('heatwave.') - .2, 2.4) * .55 + P(t, W('hottest') , 2) * .25;
+  op(hexl, P(t, 1.2, .6));
+  rise(month, P(t, W('June') - .15, .7, E.expo), 24);
+  rise(rec, P(t, W('record') - .1, .6));
+  rise(day, P(t, W('twenty-fourth,') - .1, .7, E.expo), 20);
+  rise(dayl, P(t, W('hottest') - .1, .6));
+  // alert gauge fills past the half mark as "half" is said
+  const ga = W('half') - .5;
+  [gl, gbase, half, halfl].forEach(e => op(e, P(t, ga - .2, .5)));
+  gfill.setAttribute('width', gw * .62 * P(t, ga, 1.2, E.io));
+  op(more, P(t, W('red') - .1, .5));
+  // rivers draw in, then warm
+  const ra = W('rivers') - .9;
+  ['garonne', 'seine', 'rhone'].forEach((k, i) => draw(RV[k].path, P(t, ra + [0, .1, .16][i], 1.1, E.io)));
+  const warm = P(t, W('warm,') - .1, 1.6, E.io);
+  for (const k in RV) RV[k].path.setAttribute('stroke', warmCol(warm));
+  // plants appear together on "reactors", then go offline as each river is named
+  const pa = W('reactors') - .2;
+  for (const k in RV) {
+    const r = RV[k], a = P(t, pa, .5, E.expo), off = P(t, W(r.word) - .15, .35, E.expo);
+    r.g.style.opacity = a;
+    r.g.style.transformOrigin = `${r.plant[0]}px ${r.plant[1]}px`;
+    r.g.style.transform = `scale(${.6 + .4 * a + .25 * Math.sin(Math.PI * off)})`;
+    r.core.setAttribute('fill', off > .5 ? '#C23B22' : '#17202B');
+    r.halo.setAttribute('fill-opacity', .25 * off);
+    r.halo.setAttribute('r', 16 + 14 * off);
+    draw(r.lead, P(t, pa + .1, .5, E.io));
+    rise(r.lab, P(t, pa + .3, .5)); rise(r.sub, P(t, pa + .35, .5));
+    rise(r.offg, off, 10);
+  }
+  op(src, P(t, W('reactors'), .6) * .9);
+});
+</script>
+</body></html>

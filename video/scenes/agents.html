@@ -1,0 +1,153 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+.card { fill: var(--ink-card); stroke: var(--line-ink); stroke-width: 1.5 }
+.wire { fill: none; stroke: var(--paper); stroke-opacity: .35; stroke-width: 2 }
+.flow { fill: none; stroke: var(--river-ink); stroke-width: 3; stroke-dasharray: 18 14; stroke-linecap: round }
+.chip text { font: 600 19px 'JetBrains Mono', monospace }
+.pkt text { font: 600 18px 'JetBrains Mono', monospace; fill: var(--ink) }
+.check text { font-size: 24px }
+.lane { font-size: 19px; fill-opacity: .7 }
+</style></head>
+<body class="ink" data-scene="agents">
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Three plant agents, each on its river, query ClickHouse, call Timestral and run the physics. Their reports go to a national coordinator on Mistral Large 4, which also weighs demand and prices. A critic checks the plan, and a person approves it. A Langfuse trace records every step."></svg>
+<script src="timing.js"></script><script src="kit.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, along, lerp, clamp, wig } = K;
+const sv = K.root = document.getElementById('s');
+const PAPER = '#F3EEE3', RIV = '#8DB9DC', SIG = '#F08166', INK = '#17202B';
+const T = (x, y, text, a = {}, parent) => S('text', { x, y, text, ...a }, parent);
+
+// ---------- plants on their rivers
+const PX = 230, PW = 360, PH = 132, ROWS = [215, 405, 595];
+const PL = [['Golfech', 'Garonne'], ['Saint-Laurent', 'Loire'], ['Tricastin', 'Rhône']].map(([name, river], i) => {
+  const y = ROWS[i], g = S('g', {});
+  const riv = []; for (let x = -10; x <= PX; x += 6) riv.push([x, y + wig(x * 2, i + 1) * 10]);
+  const rd = 'M' + riv.map(p => p.join(',')).join(' L');
+  const r0 = drawable(S('path', { d: rd, fill: 'none', stroke: RIV, 'stroke-opacity': .35, 'stroke-width': 3 }));
+  const rf = S('path', { d: rd, class: 'flow' });
+  const rl = T(14, y - 22, river, { class: 'lab sm', fill: RIV, 'fill-opacity': 1 });
+  S('rect', { x: PX, y: y - PH / 2, width: PW, height: PH, rx: 10, class: 'card' }, g);
+  T(PX + 24, y - 20, name, { 'font-size': 30, 'font-weight': 700 }, g);
+  T(PX + 24, y + 8, 'Plant agent', { class: 'lab sm' }, g);
+  const chips = ['SQL', 'Timestral', 'Physics'].map((c, j) => {
+    const w = [64, 128, 104][j], x = PX + 24 + [0, 76, 216][j], cg = S('g', { class: 'chip' }, g);
+    const r = S('rect', { x, y: y + 24, width: w, height: 32, rx: 16, fill: RIV, 'fill-opacity': 0, stroke: RIV, 'stroke-opacity': .35, 'stroke-width': 1.5 }, cg);
+    const tx = T(x + w / 2, y + 47, c, { 'text-anchor': 'middle', fill: PAPER, 'fill-opacity': .35 }, cg);
+    return { r, tx };
+  });
+  return { g, r0, rf, rl, chips, y };
+});
+
+// ---------- coordinator, with demand and price feeding in
+const CX = 720, CW = 370, CY = 330, CH = 150, CC = CY + CH / 2;
+const coord = S('g', {});
+S('rect', { x: CX, y: CY, width: CW, height: CH, rx: 10, fill: PAPER }, coord);
+T(CX + 26, CY + 58, 'National coordinator', { 'font-size': 32, 'font-weight': 700, fill: INK }, coord);
+T(CX + 26, CY + 90, 'Mistral Large 4', { class: 'lab sm', fill: INK }, coord);
+T(CX + 26, CY + 124, 'weighs every plant against the grid', { 'font-size': 20, fill: INK, 'fill-opacity': .7 }, coord);
+const inWires = PL.map((p, i) => drawable(S('path', { d: `M${PX + PW},${p.y} C${PX + PW + 90},${p.y} ${CX - 90},${CC - 30 + i * 30} ${CX},${CC - 30 + i * 30}`, class: 'wire' })));
+const feeds = [['Demand', 'RTE', 1.3], ['Price', 'EPEX SPOT', 2.7]].map(([l, s, seed], i) => {
+  const x = CX + i * 190, g = S('g', {});
+  S('rect', { x, y: 120, width: 180, height: 104, rx: 10, class: 'card' }, g);
+  T(x + 18, 152, l, { 'font-size': 24, 'font-weight': 700 }, g);
+  T(x + 18, 176, s, { class: 'lab sm', 'font-size': 15 }, g);
+  const pts = []; for (let k = 0; k <= 12; k++) pts.push([x + 18 + k * 9, 205 + wig(k * 40, seed) * 9]);
+  S('path', { d: 'M' + pts.map(p => p.join(',')).join(' L'), fill: 'none', stroke: RIV, 'stroke-width': 2 }, g);
+  S('path', { d: `M${x + 126},205 L${x + 164},193 L${x + 164},217 Z`, fill: RIV, 'fill-opacity': .35 }, g);
+  const w = drawable(S('path', { d: `M${x + 90},224 L${x + 90},${CY}`, class: 'wire' }));
+  return { g, w };
+});
+
+// ---------- critic and its checks
+const KX = 1190, KW = 290;
+const critic = S('g', {});
+S('rect', { x: KX, y: CY, width: KW, height: CH, rx: 10, fill: '#2A1F22', stroke: SIG, 'stroke-width': 2.5 }, critic);
+T(KX + 26, CY + 58, 'Critic', { 'font-size': 32, 'font-weight': 700 }, critic);
+T(KX + 26, CY + 90, 'Mistral Large 4', { class: 'lab sm' }, critic);
+T(KX + 26, CY + 124, 'looks for what’s wrong', { 'font-size': 20, 'fill-opacity': .7 }, critic);
+const kWire = drawable(S('path', { d: `M${CX + CW},${CC} L${KX},${CC}`, class: 'wire' }));
+const CHECKS = ['Forecast ranges', 'Stale sensors', 'Holidays', 'Outage notices', 'Reactor limits'].map((c, i) => {
+  const y = CY + CH + 52 + i * 46, g = S('g', { class: 'check' });
+  S('rect', { x: KX, y: y - 20, width: 26, height: 26, rx: 5, fill: 'none', stroke: PAPER, 'stroke-opacity': .4, 'stroke-width': 1.5 }, g);
+  const tick = drawable(S('path', { d: `M${KX + 6},${y - 7} L${KX + 11},${y - 1} L${KX + 21},${y - 14}`, fill: 'none', stroke: SIG, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g));
+  T(KX + 42, y, c, {}, g);
+  return { g, tick };
+});
+
+// ---------- the operator
+const OX = 1600, OW = 260;
+const oper = S('g', {});
+S('rect', { x: OX, y: CY, width: OW, height: CH, rx: 10, class: 'card' }, oper);
+T(OX + 24, CY + 52, 'Operator', { 'font-size': 32, 'font-weight': 700 }, oper);
+T(OX + 24, CY + 80, 'A person', { class: 'lab sm' }, oper);
+const btn = S('rect', { x: OX + 24, y: CY + 96, width: 170, height: 40, rx: 20, fill: RIV, 'fill-opacity': 0, stroke: RIV, 'stroke-width': 2 }, oper);
+const btnT = T(OX + 109, CY + 123, 'Approve', { 'text-anchor': 'middle', 'font-size': 22, 'font-weight': 700, fill: RIV }, oper);
+const oWire = drawable(S('path', { d: `M${KX + KW},${CC} L${OX},${CC}`, class: 'wire' }));
+const cursor = S('path', { d: 'M0,0 L0,34 L9,26 L15,40 L21,37 L15,24 L27,24 Z', fill: PAPER, stroke: INK, 'stroke-width': 2 });
+
+// ---------- packets
+const pkt = (label, w) => { const g = S('g', { class: 'pkt' }); S('rect', { x: -w / 2, y: -17, width: w, height: 34, rx: 17, fill: RIV }, g); T(0, 6, label, { 'text-anchor': 'middle' }, g); return g; };
+const reports = PL.map(() => pkt('PlantReport', 150));
+const presc = pkt('Prescription', 160), verdict = pkt('Verdict · pass', 180);
+const move = (g, path, p) => { if (p <= 0 || p >= 1) { g.style.opacity = 0; return; } const q = along(path, p); g.style.opacity = Math.min(1, Math.min(p, 1 - p) * 8); g.setAttribute('transform', `translate(${q.x},${q.y})`); };
+
+// ---------- Langfuse trace, recording as it happens
+const TX0 = 450, TX1 = 1860, TY = 766;
+const tLab = T(230, TY, 'Langfuse · heatwave_dispatch_cycle', { class: 'lab sm', fill: RIV, 'fill-opacity': 1 });
+const tAxis = S('line', { x1: TX0, y1: TY + 14, x2: TX1, y2: TY + 14, stroke: PAPER, 'stroke-opacity': .2 });
+const LANES = ['Golfech', 'Saint-Laurent', 'Tricastin', 'Coordinator', 'Critic', 'Operator'].map((l, i) => {
+  const y = TY + 34 + i * 21;
+  return { lab: T(420, y + 9, l, { class: 'lane', 'text-anchor': 'end' }), bar: S('rect', { x: TX0, y, width: 0, height: 11, rx: 3, fill: [RIV, RIV, RIV, PAPER, SIG, PAPER][i], 'fill-opacity': i === 5 ? .6 : .85 }) };
+});
+
+K.run(t => {
+  const LEN = W('approves.') + 1.6, tx = s => TX0 + (TX1 - TX0) * clamp(s / LEN);
+  const span = (lane, a, b) => { const L = LANES[lane]; const x0 = tx(a); L.bar.setAttribute('x', x0); L.bar.setAttribute('width', Math.max(0, tx(Math.min(t, b)) - x0)); L.bar.style.opacity = t > a ? 1 : 0; };
+  // plants arrive on their rivers
+  const pa = W('One') - .25;
+  PL.forEach((p, i) => {
+    const a = pa + [0, .12, .2][i];
+    rise(p.g, P(t, a, .6, E.expo), 18);
+    draw(p.r0, P(t, a - .3, .7, E.io)); op(p.rf, P(t, a + .1, .6)); p.rf.style.strokeDashoffset = -t * 48; op(p.rl, P(t, a + .2, .5));
+    // tools light up as they are named, all plants together
+    ['ClickHouse,', 'Timestral,', 'physics.'].forEach((w, j) => {
+      const on = P(t, W(w) - .15 + i * .04, .3);
+      p.chips[j].r.setAttribute('fill-opacity', on); p.chips[j].r.setAttribute('stroke-opacity', .35 + .65 * on);
+      p.chips[j].tx.setAttribute('fill', on > .5 ? INK : PAPER); p.chips[j].tx.setAttribute('fill-opacity', .35 + .65 * on);
+    });
+    span(i, W('ClickHouse,') - .25 + i * .08, W('reports') + .25 + i * .12);
+  });
+  // the coordinator arrives with its wires
+  const ca = W('coordinator') - .35;
+  rise(coord, P(t, ca, .6, E.expo), 18);
+  inWires.forEach((w, i) => draw(w, P(t, ca - .1 + i * .05, .6, E.io)));
+  reports.forEach((r, i) => move(r, inWires[i], P(t, W('reports') - .35 + i * .12, 1, E.io)));
+  feeds.forEach((f, i) => { const a = W(['demand', 'prices.'][i]) - .3; rise(f.g, P(t, a, .5, E.expo), -12); draw(f.w, P(t, a + .2, .4, E.io)); });
+  span(3, W('coordinator') - .1, W('critic') + .5);
+  // the critic, then its checks with shrinking gaps
+  const ka = W('critic') - .35;
+  rise(critic, P(t, ka, .6, E.expo), 18); draw(kWire, P(t, ka - .1, .5, E.io));
+  move(presc, kWire, P(t, ka + .25, .8, E.io));
+  CHECKS.forEach((c, i) => { const a = W('looks') + [0, .3, .55, .75, .9][i]; rise(c.g, P(t, a - .2, .4), 8); draw(c.tick, P(t, a + .1, .3, E.io)); });
+  span(4, W('critic') + .1, W('nothing') + .2);
+  // a person approves
+  const oa = W('nothing') - .3;
+  rise(oper, P(t, oa, .6, E.expo), 18); draw(oWire, P(t, oa - .1, .5, E.io));
+  move(verdict, oWire, P(t, oa + .3, .8, E.io));
+  const click = W('approves.') + .15;
+  const cp = P(t, W('person') - .2, click - W('person') + .2, E.io);
+  const cx = lerp(1900, OX + 150, cp), cy = lerp(760, CY + 124, cp);
+  const press = Math.sin(Math.PI * clamp((t - click) / .25));
+  cursor.setAttribute('transform', `translate(${cx},${cy}) scale(${1 - .12 * press})`);
+  op(cursor, P(t, W('person') - .2, .3) * (1 - P(t, click + 1.2, .4)));
+  const done = P(t, click, .25);
+  btn.setAttribute('fill-opacity', done); btnT.setAttribute('fill', done > .5 ? INK : RIV);
+  btnT.textContent = done > .5 ? 'Approved' : 'Approve';
+  span(5, W('person') - .1, click);
+  // the trace frame
+  op(tLab, P(t, .4, .6)); op(tAxis, P(t, .5, .6)); LANES.forEach((L, i) => op(L.lab, P(t, .5 + i * .03, .5)));
+});
+</script>
+</body></html>

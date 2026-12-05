@@ -1,0 +1,105 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+.json { font: 400 19px/1 'JetBrains Mono', monospace }
+.json .k { fill: var(--river) } .json .v { fill: var(--ink) }
+.real { position: absolute; right: 96px; top: 56px; margin: 0; font: 600 18px 'JetBrains Mono', monospace; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--river); border: 2px solid currentColor; border-radius: 999px; padding: 8px 20px }
+</style></head>
+<body data-scene="run">
+<p class="real">Real run · Timestral-209M</p>
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="Real replay of Golfech with data as of 18 July 2022, 23:00 UTC. Timestral's 48-hour forecast of the Garonne, and what really happened: inside the forecast range for 44 of 48 hours. Downstream at full power the daily mean is at the 28 °C limit, a 34 % breach risk. The agent holds full power, flags the risk and waits for a person."></svg>
+<script src="timing.js"></script><script src="kit.js"></script><script src="run_data.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, band, lerp, type, clamp } = K;
+const sv = K.root = document.getElementById('s');
+const defs = S('defs');
+const T = (x, y, text, a = {}, parent) => S('text', { x, y, text, ...a }, parent);
+const RIV = '#1D5C8C', SIG = '#C23B22';
+
+const hl = T(140, 128, 'Replay · Golfech · data as of', { class: 'lab' });
+const hd = T(140, 200, '18 July 2022 · 23:00 UTC', { class: 'serif', 'font-size': 64, 'font-weight': 500 });
+
+// PlantReport: values from the real run (docs/video_data/scene1_decision_and_plant_report.json)
+const JX = 140, JY = 290;
+const card = S('g', {});
+S('rect', { x: JX, y: JY, width: 580, height: 470, rx: 10, fill: '#FBF8F2', stroke: '#17202B', 'stroke-opacity': .25 }, card);
+T(JX + 26, JY + 46, 'PlantReport', { 'font-size': 26, 'font-weight': 700 }, card);
+T(JX + 190, JY + 46, '· Golfech agent', { 'font-size': 22, 'fill-opacity': .6 }, card);
+const LINES = [['{', ''], ['  "plant_key": ', '"golfech",'], ['  "forecast_model": ', '"Timestral-209M",'], ['  "upstream_temp_c": ', '26.18,'],
+  ['  "upstream_flow_m3s": ', '70.1,'], ['  "max_t_down_q50_c": ', '27.09,'], ['  "max_t_down_q90_c": ', '28.74,'], ['  "asn_risk_pct": ', '34,'],
+  ['  "recommended_power_pct": ', '100,'], ['  "hitl_status": ', '"PENDING"'], ['}', '']];
+const jl = LINES.map(([k, v], i) => { const t = T(JX + 26, JY + 96 + i * 34, '', { class: 'json', 'xml:space': 'preserve', style: 'white-space:pre' }, card); const a = S('tspan', { class: 'k' }, t), b = S('tspan', { class: 'v' }, t); return { k, v, a, b }; });
+const jsrc = T(JX, JY + 500, 'Source: docs/video_data', { class: 'lab sm', 'font-size': 16, 'fill-opacity': .55 });
+
+// chart: −48 h … +48 h around 18 July 23:00 UTC, temperature 22–32 °C
+const CX0 = 800, CX1 = 1780, NOW = 1290, YB = 660;
+const hx = h => NOW + (CX1 - NOW) * h / 48, ty = c => YB - (c - 22) / 10 * 420, Y28 = ty(28);
+const R = REPLAY, H = R.rel_hour;
+const pts = (col, a, b) => H.map((h, i) => [h, R[col][i]]).filter(([h, v]) => h >= a && h <= b && v != null).map(([h, v]) => [hx(h), ty(v)]);
+const pathOf = p => 'M' + p.map(q => q.map(v => v.toFixed(1)).join(',')).join(' L');
+const ax = drawable(S('line', { x1: CX0, y1: YB, x2: CX1, y2: YB, class: 'line', 'stroke-opacity': .5 }));
+const axl = [[-48, '−48 h'], [0, 'Now'], [24, '+24 h'], [48, '+48 h']].map(([h, l]) => T(hx(h), YB + 38, l, { 'text-anchor': 'middle', 'font-size': 22, 'fill-opacity': .65 }));
+const grid = [24, 26, 30, 32].map(c => { const g = S('g', {}); S('line', { x1: CX0, y1: ty(c), x2: CX1, y2: ty(c), class: 'grid' }, g); T(CX0 - 12, ty(c) + 7, c + ' °C', { 'text-anchor': 'end', 'font-size': 18, 'fill-opacity': .5 }, g); return g; });
+const before = drawable(S('path', { d: pathOf(pts('t_up_measured_c', -48, 0)), fill: 'none', stroke: RIV, 'stroke-width': 3 }));
+const beforeL = T(CX0 + 10, ty(23.2), 'River upstream · measured', { class: 'lab sm', fill: RIV, 'fill-opacity': 1 });
+const origin = [hx(0), ty(R.t_up_measured_c[H.indexOf(0)])];
+const fUp = [origin, ...pts('t_up_q90_c', 1, 48)], fLo = [origin, ...pts('t_up_q10_c', 1, 48)], fMd = [origin, ...pts('t_up_q50_c', 1, 48)];
+const dUp = pts('full_power_t_down_q90_c', 1, 48), dLo = pts('full_power_t_down_q10_c', 1, 48);
+const upCone = S('path', { fill: RIV, 'fill-opacity': .2 }), upMed = S('path', { fill: 'none', stroke: RIV, 'stroke-width': 2, 'stroke-dasharray': '6 6' });
+const dnCone = S('path', { d: band(dUp, dLo), fill: '#E06A4E', 'fill-opacity': .16 });
+const dnMean = drawable(S('path', { d: pathOf(pts('full_power_t_down_24h_q90_c', 1, 48)), fill: 'none', stroke: '#B8442C', 'stroke-width': 3.5 }));
+const dnL = T(CX0 + 10, ty(31.4), 'Downstream at full power · physics engine', { class: 'lab sm', fill: '#B8442C', 'fill-opacity': 1 });
+const dnML = T(hx(48), ty(28.74) - 14, 'Daily mean, q90 · 28.74 °C', { 'text-anchor': 'end', 'font-size': 20, 'font-weight': 700, fill: '#B8442C' });
+const lim = drawable(S('line', { x1: CX0, y1: Y28, x2: CX1, y2: Y28, class: 'limit' }));
+const limL = T(CX0 + 10, Y28 - 12, '28 °C · daily-mean limit', { class: 'mono', 'font-size': 20, 'font-weight': 600, fill: SIG });
+const actual = drawable(S('path', { d: pathOf([origin, ...pts('t_up_measured_c', 1, 48)]), fill: 'none', stroke: '#17202B', 'stroke-width': 3 }));
+const actL = S('g', {});
+S('rect', { x: CX1 - 470, y: YB + 54, width: 470, height: 46, rx: 23, fill: '#17202B' }, actL);
+T(CX1 - 235, YB + 84, 'What happened: inside the range 44 h of 48', { 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 700, fill: '#F3EEE3' }, actL);
+// not yet known
+const hatch = S('pattern', { id: 'h', width: 14, height: 14, patternUnits: 'userSpaceOnUse', patternTransform: 'rotate(45)' }, defs);
+S('line', { x1: 0, y1: 0, x2: 0, y2: 14, stroke: '#17202B', 'stroke-width': 2, 'stroke-opacity': .18 }, hatch);
+const curtain = S('rect', { x: NOW, y: 230, width: CX1 - NOW, height: YB - 230, fill: 'url(#h)' });
+const curL = T((NOW + CX1) / 2, 450, 'Not yet known', { 'text-anchor': 'middle', class: 'lab' });
+const nowL = S('line', { x1: NOW, y1: 230, x2: NOW, y2: YB, stroke: '#17202B', 'stroke-width': 1.5, 'stroke-dasharray': '4 6' });
+// the agent's call
+const lane = drawable(S('path', { d: `M${CX0},806 L${CX1},806`, fill: 'none', stroke: '#17202B', 'stroke-width': 3 }));
+const laneL = T(CX0, 788, 'Golfech power · 100 %', { class: 'lab sm' });
+const call = S('g', {});
+T(CX0, 848, 'Agent: hold full power · breach risk 34 % (it cuts from 38 %)', { 'font-size': 24, 'font-weight': 700 }, call);
+const wait = S('g', {});
+S('rect', { x: CX1 - 290, y: 866, width: 290, height: 44, rx: 22, fill: RIV }, wait);
+T(CX1 - 145, 895, 'Flagged · awaiting a person', { 'text-anchor': 'middle', 'font-size': 20, 'font-weight': 700, fill: '#F3EEE3' }, wait);
+
+K.run(t => {
+  rise(hl, P(t, .3, .5)); rise(hd, P(t, .4, .7, E.expo), 18);
+  draw(ax, P(t, .5, .8, E.io)); axl.forEach(e => op(e, P(t, 1, .5))); grid.forEach(g => op(g, P(t, 1, .5)));
+  draw(before, P(t, .8, 1.6, E.io)); op(beforeL, P(t, 1.4, .5));
+  const ka = W('known') - .3, fa = W('Timestral') - .2;
+  const cur = P(t, ka, .5) * (1 - P(t, fa, .7, E.io));
+  op(curtain, cur); op(curL, cur); op(nowL, P(t, ka, .4));
+  // the report types itself
+  rise(card, P(t, W('Golfech,') - .4, .5, E.expo), 14); op(jsrc, P(t, W('Golfech,'), .5));
+  const ja = W('Golfech,') - .1, jd = (W('Timestral') - .4 - ja) / LINES.length;  // typed by the end of the first sentence
+  jl.forEach((l, i) => { const p = P(t, ja + i * jd, jd * 1.1, E.lin); type(l.a, l.k, p * 2); type(l.b, l.v, p * 2 - 1); });
+  // forecast opens forward from now
+  const o = P(t, fa + .2, 1.2, E.io), cut = p => p.filter(q => q[0] <= lerp(NOW, CX1, o) + .5);
+  const u = cut(fUp), l = cut(fLo), m = cut(fMd);
+  if (u.length > 1) { upCone.setAttribute('d', band(u, l)); upMed.setAttribute('d', pathOf(m)); }
+  op(upCone, P(t, fa, .3)); op(upMed, P(t, fa, .3));
+  // what happened draws over it
+  const ha = W('happened') - .3;
+  draw(actual, P(t, ha, 1.6, E.io)); rise(actL, P(t, W('forty-four') - .2, .5, E.expo), 10);
+  // downstream at full power, against the limit
+  const da = W('Downstream,') - .3;
+  draw(lim, P(t, da, .7, E.io)); op(limL, P(t, da + .4, .4));
+  op(dnCone, P(t, da + .2, .6)); op(dnL, P(t, da + .3, .5));
+  draw(dnMean, P(t, W('limit,') - .3, 1, E.io)); op(dnML, P(t, W('one-in-three') - .2, .5));
+  // the agent's call
+  draw(lane, P(t, W('agent') - .4, .8, E.io)); op(laneL, P(t, W('agent') - .2, .5));
+  rise(call, P(t, W('holds') - .2, .5)); rise(wait, P(t, W('person.') - .4, .5, E.expo), 10);
+});
+</script>
+</body></html>

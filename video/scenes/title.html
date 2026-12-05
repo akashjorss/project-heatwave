@@ -1,0 +1,92 @@
+<!DOCTYPE html><html><head><meta charset="utf-8">
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="motion.css">
+<style>
+.lock { position: absolute; left: 960px; top: 470px; display: flex; align-items: flex-end; gap: 46px; transform-origin: 0 0 }
+.lock svg { flex: none; margin-bottom: 22px }
+.word { font: 600 210px/1 Newsreader, serif; color: var(--paper); display: flex }
+.word span { display: inline-block; overflow: hidden; padding-bottom: 6px }
+.word i { display: inline-block; font-style: normal }
+</style></head>
+<body class="ink" data-scene="title">
+<div class="lock" id="lock">
+  <svg width="170" height="170" viewBox="0 0 64 64" aria-label="Heatwave logo"><path id="wave" pathLength="1" d="M6,50 C11,50 12,40 17,40 C22,40 23,50 28,50 C35,50 37,25 46,25 C52,25 54,34 58,34" fill="none" stroke="#8DB9DC" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/><line id="bar" pathLength="1" x1="6" y1="13" x2="58" y2="13" stroke="#F08166" stroke-width="7"/></svg>
+  <div class="word" id="word"></div>
+</div>
+<svg class="stage" id="s" viewBox="0 0 1920 1080" aria-label="A forecast cone of river temperature heads for the 28 °C limit; cutting power early keeps it below."></svg>
+<script src="timing.js"></script><script src="kit.js"></script>
+<script>
+const { S, P, E, W, draw, drawable, op, rise, mix, band, lerp, wig } = K;
+const sv = K.root = document.getElementById('s');
+const word = document.getElementById('word'), lock = document.getElementById('lock');
+const letters = [...'Heatwave'].map(c => { const s = document.createElement('span'), i = document.createElement('i'); i.textContent = c; s.appendChild(i); word.appendChild(s); return i; });
+const wave = document.getElementById('wave'), bar = document.getElementById('bar');
+wave.style.strokeDasharray = bar.style.strokeDasharray = '1 1';
+
+// the idea, drawn under the mark: see the crossing coming, cut early, stay under
+const AX0 = 360, NOW = 600, AX1 = 1560, Y28 = 520, YB = 760;
+const hx = (h) => NOW + (AX1 - NOW) * h / 48;
+const axis = drawable(S('line', { x1: AX0, y1: YB, x2: AX1, y2: YB, class: 'line', 'stroke-opacity': .5 }));
+const ticks = [[0, 'Now'], [24, '+24 h'], [48, '+48 h']].map(([h, l]) => [S('line', { x1: hx(h), y1: YB, x2: hx(h), y2: YB + 12, class: 'line', 'stroke-opacity': .5 }),
+  S('text', { x: hx(h), y: YB + 46, 'text-anchor': 'middle', 'font-size': 26, 'fill-opacity': .75, text: l })]).flat();
+const hist = [];
+for (let x = AX0; x <= NOW; x += 12) hist.push([x, 680 - (x - AX0) * .22 + wig(x, 1) * 14]);
+const histP = drawable(S('path', { d: 'M' + hist.map(p => p.join(',')).join(' L'), fill: 'none', stroke: '#8DB9DC', 'stroke-width': 3 }));
+const y0 = hist[hist.length - 1][1];
+// cone at full power (crosses) and after the planned cut (stays under)
+const H = [0, 6, 12, 18, 24, 30, 36, 42, 48];
+const peak = h => Math.exp(-Math.pow((h - 30) / 11, 2));
+const coneAt = (lift, spread) => ({
+  up: H.map(h => [hx(h), y0 - lift * peak(h) - (spread * h / 48) * 90]),
+  lo: H.map(h => [hx(h), y0 - lift * peak(h) * .55 + (spread * h / 48) * 40]),
+  med: H.map(h => [hx(h), y0 - lift * peak(h) * .8 - (spread * h / 48) * 20]) });
+const full = coneAt(190, 1), cut = coneAt(22, 1);
+const coneP = S('path', { fill: '#8DB9DC', 'fill-opacity': .32 });
+const clipA = S('clipPath', { id: 'above' }, S('defs'));
+S('rect', { x: 0, y: 0, width: 1920, height: Y28 }, clipA);
+const overP = S('path', { fill: '#F08166', 'fill-opacity': .75, 'clip-path': 'url(#above)' });
+const medP = S('path', { fill: 'none', stroke: '#8DB9DC', 'stroke-width': 3 });
+const lim = drawable(S('line', { x1: AX0, y1: Y28, x2: AX1, y2: Y28, class: 'limit' }));
+const limL = S('text', { x: AX1 + 18, y: Y28 + 9, class: 'mono', 'font-size': 26, 'font-weight': 600, fill: '#F08166', text: '28 °C' });
+const coneL = S('text', { x: hx(30), y: 330, 'text-anchor': 'middle', class: 'lab', text: 'River downstream · forecast range' });
+// power lane: steps down early, on purpose
+const PY1 = 850, PY2 = 885;
+const pw = S('path', { fill: 'none', stroke: '#F3EEE3', 'stroke-width': 3, 'stroke-linejoin': 'round' });
+const pwL = S('text', { x: AX0 - 18, y: PY1 + 8, 'text-anchor': 'end', class: 'lab sm', text: 'Power' });
+const cutL = S('text', { x: hx(12) + 16, y: PY2 + 34, class: 'lab sm', fill: '#8DB9DC', 'fill-opacity': 1, text: 'Cut booked today, for tomorrow' });
+const okL = S('text', { x: hx(30), y: 494, 'text-anchor': 'middle', class: 'lab', fill: '#8DB9DC', 'fill-opacity': 1, text: 'Stays under the limit' });
+
+K.run(t => {
+  // the mark builds: wave draws, bar lands, letters rise in a wave
+  wave.style.strokeDashoffset = 1 - P(t, .15, 1.1, E.io);
+  bar.style.strokeDashoffset = 1 - P(t, .7, .6, E.io);
+  letters.forEach((l, i) => { const p = P(t, .55 + i * .045 * (1 - i * .04), .7, E.expo); l.style.transform = `translateY(${(1 - p) * 110}%)`; });
+  // then steps up to make room for the idea
+  const m = P(t, W('forecast') - .5, 1.1, E.io);
+  const sc = lerp(1, .5, m), LW = lock.offsetWidth;
+  lock.style.transform = `translate(${-LW / 2 * sc}px, ${lerp(-110, -340, m)}px) scale(${sc})`;
+  draw(axis, P(t, W('forecast') - .1, .8, E.io)); ticks.forEach(e => op(e, P(t, W('forecast') + .3, .5)));
+  draw(histP, P(t, W('rivers'), .8, E.io));
+  // "a day or two ahead": the range opens forward from now
+  const ca = W('day') - .2, open = P(t, ca, 1.2, E.io);
+  const n = Math.max(2, Math.ceil(open * (H.length - 1)) + 1);
+  const cmorph = P(t, W('cut') - .1, 1.4, E.io);
+  const c = { up: mix(full.up, cut.up, cmorph), lo: mix(full.lo, cut.lo, cmorph), med: mix(full.med, cut.med, cmorph) };
+  const scaleX = pts => pts.map(([x, y]) => [lerp(NOW, x, open), lerp(y0, y, open)]);
+  const up = scaleX(c.up), lo = scaleX(c.lo), md = scaleX(c.med);
+  coneP.setAttribute('d', band(up, lo)); overP.setAttribute('d', band(up, lo));
+  medP.setAttribute('d', 'M' + md.map(p => p.join(',')).join(' L'));
+  [coneP, medP].forEach(e => op(e, P(t, ca, .3)));
+  op(overP, P(t, ca + .6, .5) * (1 - cmorph));
+  draw(lim, P(t, W('day') + .3, .8, E.io)); op(limL, P(t, W('day') + .8, .4));
+  op(coneL, P(t, ca + .8, .5) * (1 - P(t, W('cut') - .3, .4)));
+  // "plan its power cut": the power steps down 12 h out, and the range drops under the line
+  const pa = W('plan') - .3;
+  const step = P(t, W('cut') - .2, .8, E.io);
+  const py = lerp(PY1, PY2, step);
+  pw.setAttribute('d', `M${AX0},${PY1} L${hx(10)},${PY1} L${hx(14)},${py} L${AX1},${py}`);
+  draw(pw, 1); op(pw, P(t, pa, .5)); op(pwL, P(t, pa, .5));
+  rise(cutL, P(t, W('cut') + .3, .5)); rise(okL, P(t, W('passes') - .2, .6));
+});
+</script>
+</body></html>
