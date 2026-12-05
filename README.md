@@ -21,10 +21,11 @@ Set the ClickHouse connection variables from `.env.example` in your local `.env`
 ```bash
 python scripts/ingest.py backfill --start 2026-06-01 --end 2026-09-01
 python scripts/ingest.py live
+python scripts/ingest.py site-weather --start 2026-06-01 --end 2026-09-01
 python scripts/ingest.py chronos --subset monash_electricity_hourly
 ```
 
-The backfill end date is exclusive. Use `--weather previous` for older periods that need Open-Meteo's fixed lead-time GFS archive. `live` fetches one snapshot per run.
+The backfill end date is exclusive. Use `--weather previous` for older periods that need Open-Meteo's fixed lead-time GFS archive. `live` fetches one snapshot per run. `site-weather` uses coordinates from the loaded EDF fleet catalog and fetches a live forecast when run without dates.
 
 The `source_records` table keeps each source payload, its URL, and its observation and issue times when available. Use `FINAL` when you need repeat imports deduplicated before background merges finish. Open-Meteo archived issue times are model initialization times. Chronos tables preserve the original arrays, with one row per time series.
 

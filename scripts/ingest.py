@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import time as clock
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -44,9 +45,12 @@ RIVER_TEMPERATURE_STATIONS = (
     "05117000", "05152000", "05154250", "05174000", "04051850",
     "06092000", "06580437", "06115700", "06121500", "06115080",
     "06069650", "04049625", "04072150", "06117220", "03057000", "04096430",
+    "06800000", "06594900", "04068550",
 )
 RIVER_FLOW_ENTITIES = (
     "O614001001", "V1630020", "V3030020", "K408001001", "K418001010",
+    "K435001010", "V453001002", "V401001002", "K683002001", "L140061001",
+    "B700001002", "A793061002",
 )
 WEATHER_LOCATIONS = {
     "golfech": (44.106, 0.845),
@@ -220,17 +224,17 @@ def live_flow_rows(http, station):
     ]
 
 
-def weather_params():
+def weather_params(locations):
     return {
-        "latitude": ",".join(str(pair[0]) for pair in WEATHER_LOCATIONS.values()),
-        "longitude": ",".join(str(pair[1]) for pair in WEATHER_LOCATIONS.values()),
+        "latitude": ",".join(str(pair[0]) for pair in locations.values()),
+        "longitude": ",".join(str(pair[1]) for pair in locations.values()),
         "timezone": "GMT",
     }
 
 
-def weather_rows(http, run=None):
+def weather_rows(http, run=None, locations=WEATHER_LOCATIONS):
     params = {
-        **weather_params(), "hourly": ",".join(WEATHER_FIELDS),
+        **weather_params(locations), "hourly": ",".join(WEATHER_FIELDS),
         "models": "ecmwf_ifs", "forecast_days": 2,
     }
     if run:
@@ -238,21 +242,21 @@ def weather_rows(http, run=None):
     response = request_json(http, OPEN_METEO_ARCHIVE if run else OPEN_METEO_LIVE, params)
     return unpack_weather(
         response, "open_meteo_archived" if run else "open_meteo_live",
-        "ecmwf_ifs", parse_time(params.get("run")),
+        "ecmwf_ifs", locations, parse_time(params.get("run")),
     )
 
 
-def previous_weather_rows(http, start, end):
+def previous_weather_rows(http, start, end, locations=WEATHER_LOCATIONS):
     fields = (*WEATHER_FIELDS, "temperature_2m_previous_day1")
     response = request_json(http, OPEN_METEO_PREVIOUS, {
-        **weather_params(), "hourly": ",".join(fields), "models": "gfs_seamless",
+        **weather_params(locations), "hourly": ",".join(fields), "models": "gfs_seamless",
         "start_date": start, "end_date": end - timedelta(days=1),
     })
-    return unpack_weather(response, "open_meteo_previous_runs", "gfs_seamless")
+    return unpack_weather(response, "open_meteo_previous_runs", "gfs_seamless", locations)
 
 
-def unpack_weather(response, source, model, issued_at=None):
-    names = list(WEATHER_LOCATIONS)
+def unpack_weather(response, source, model, locations, issued_at=None):
+    names = list(locations)
     results = response.json()
     results = results if isinstance(results, list) else [results]
     if len(results) != len(names):
@@ -332,8 +336,35 @@ def live_jobs(today):
     jobs.append(("EDF current notices", edf_rows, (
         "edf_remit_live", EDF_RECENT, f"date_de_publication:[{today - timedelta(days=7)} TO *]",
     )))
+    for kind in ("price", "public_power"):
+        jobs.append((f"Energy Charts {kind}", energy_rows, (
+            kind, today - timedelta(days=1), today + timedelta(days=1),
+        )))
     for station in RIVER_FLOW_ENTITIES:
         jobs.append((f"live flow {station}", live_flow_rows, (station,)))
+    return jobs
+
+
+def site_weather_jobs(client, start, end):
+    sites = client.query("""
+        SELECT JSONExtractString(payload, 'centrale') AS site,
+               any(JSONExtractString(payload, '_geopoint')) AS point
+        FROM source_records FINAL WHERE source = 'edf_nuclear_fleet'
+        GROUP BY site ORDER BY site
+    """).result_rows
+    if not sites:
+        raise ValueError("Load the EDF fleet catalog before fetching site weather")
+    jobs = []
+    for offset in range(0, len(sites), 6):
+        locations = {}
+        for site, point in sites[offset:offset + 6]:
+            key = "edf_" + re.sub(r"[^a-z0-9]+", "_", site.lower()).strip("_")
+            locations[key] = tuple(map(float, point.split(",")))
+        if start:
+            jobs.append((f"EDF site weather {offset + 1}", previous_weather_rows,
+                         (start, end, locations)))
+        else:
+            jobs.append((f"EDF site weather {offset + 1}", weather_rows, (None, locations)))
     return jobs
 
 
@@ -393,12 +424,18 @@ def main():
     backfill.add_argument("--weather", choices=("single", "previous"), default="single",
                           help="Use fixed lead-time GFS series for periods before the single-run archive")
     mode.add_parser("live", help="Fetch the latest available public records once")
+    site_weather = mode.add_parser("site-weather", help="Load weather for EDF fleet locations")
+    site_weather.add_argument("--start", type=date.fromisoformat)
+    site_weather.add_argument("--end", type=date.fromisoformat, help="Exclusive end date")
     chronos = mode.add_parser("chronos", help="Load a complete Chronos subset")
     chronos.add_argument("--subset", choices=CHRONOS_SUBSETS, default="monash_electricity_hourly")
     chronos.add_argument("--parquet", type=Path, help="Use an already downloaded Parquet file")
     args = parser.parse_args()
-    if args.mode == "backfill" and args.start >= args.end:
-        parser.error("--end must be after --start")
+    if args.mode in ("backfill", "site-weather"):
+        if bool(args.start) != bool(args.end):
+            parser.error("--start and --end must be given together")
+        if args.start and args.start >= args.end:
+            parser.error("--end must be after --start")
 
     load_dotenv(ROOT / ".env")
     with clickhouse_client() as client:
@@ -408,6 +445,8 @@ def main():
             setup_raw(client)
             if args.mode == "backfill":
                 jobs = backfill_jobs(args.start, args.end, args.weather)
+            elif args.mode == "site-weather":
+                jobs = site_weather_jobs(client, args.start, args.end)
             else:
                 jobs = live_jobs(datetime.now(ZoneInfo("Europe/Paris")).date())
             failures = ingest_public(client, jobs)
