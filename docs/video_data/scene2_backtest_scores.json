@@ -1,0 +1,45 @@
+{
+  "window": "2022-07-01T00:00:00Z .. 2022-07-31T23:00:00Z",
+  "model": "Timestral-209M",
+  "holiday_feature_enabled": false,
+  "avg_latency_ms_per_24h": 247.1,
+  "full_july_2022": {
+    "n_hours": 744,
+    "mae_mw": 884.3,
+    "rmse_mw": 1662.2,
+    "baseline_j7_mae_mw": 1677.9,
+    "mae_improvement_vs_j7_pct": 47.3,
+    "coverage_q10_q90_pct": 82.7,
+    "exceed_q90_pct": 7.5,
+    "pinball_loss_mw": 334.9
+  },
+  "july_2022_excluding_july14": {
+    "n_hours": 720,
+    "mae_mw": 725.0,
+    "rmse_mw": 1237.8,
+    "baseline_j7_mae_mw": 1592.8,
+    "mae_improvement_vs_j7_pct": 54.5,
+    "coverage_q10_q90_pct": 85.3,
+    "exceed_q90_pct": 7.8,
+    "pinball_loss_mw": 261.7
+  },
+  "july14_vs_july7_drop_exact": {
+    "max_drop_mw": -8715.0,
+    "max_drop_gw": -8.71,
+    "max_drop_hour_utc": "06:00 UTC",
+    "actual_july14_at_max_drop_mw": 38981.5,
+    "actual_july7_at_max_drop_mw": 47696.5,
+    "daytime_06_20_mean_drop_mw": -5394.9,
+    "daytime_06_20_mean_drop_gw": -5.39,
+    "full_24h_mean_drop_mw": -4104.6,
+    "full_24h_mean_drop_gw": -4.1,
+    "peak_july14_mw": 48545.5,
+    "peak_july7_mw": 53688.0,
+    "peak_to_peak_drop_mw": -5142.5
+  },
+  "july14_timestral_miss": {
+    "july14_mae_mw": 5662.5,
+    "max_forecast_error_mw": 9297.7,
+    "max_forecast_error_hour_utc": "06:00 UTC"
+  }
+}

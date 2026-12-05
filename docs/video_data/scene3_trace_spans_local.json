@@ -1,0 +1,121 @@
+{
+  "status": "PARTIAL_LOCAL_ONLY",
+  "reason": "MISTRAL_API_KEY and LANGFUSE_SECRET_KEY are empty in .env. Deterministic ClickHouse + Timestral-209M + Physics/Rules spans below are REAL measured timings from this run; LLM generation spans, USD cost, tokens, and uncertainty_tradeoff_score require a live Mistral+Langfuse run via agent/orchestrator.py.",
+  "measured_deterministic_spans": [
+    {
+      "name": "clickhouse.v_river_temperature (golfech)",
+      "category": "clickhouse",
+      "start_ms": 0.0,
+      "end_ms": 677.0,
+      "duration_ms": 677.0,
+      "meta": {
+        "source": "source_records"
+      }
+    },
+    {
+      "name": "clickhouse.v_river_flow (golfech)",
+      "category": "clickhouse",
+      "start_ms": 677.0,
+      "end_ms": 1068.7,
+      "duration_ms": 391.7,
+      "meta": {
+        "source": "source_records"
+      }
+    },
+    {
+      "name": "clickhouse.v_weather_hourly (golfech)",
+      "category": "clickhouse",
+      "start_ms": 1068.7,
+      "end_ms": 1475.4,
+      "duration_ms": 406.7,
+      "meta": {
+        "source": "source_records"
+      }
+    },
+    {
+      "name": "clickhouse.v_edf_nuclear_notices (golfech)",
+      "category": "clickhouse",
+      "start_ms": 1475.4,
+      "end_ms": 1787.3,
+      "duration_ms": 311.9,
+      "meta": {
+        "source": "source_records"
+      }
+    },
+    {
+      "name": "clickhouse.v_edf_thermal_limits (golfech)",
+      "category": "clickhouse",
+      "start_ms": 1787.3,
+      "end_ms": 1951.3,
+      "duration_ms": 164.0,
+      "meta": {
+        "source": "source_records"
+      }
+    },
+    {
+      "name": "timestral.forecast_river_temp_48h",
+      "category": "timestral",
+      "start_ms": 1951.3,
+      "end_ms": 2236.9,
+      "duration_ms": 285.6,
+      "meta": {
+        "model": "Timestral-209M",
+        "horizon": 48
+      }
+    },
+    {
+      "name": "timestral.forecast_river_flow_2d",
+      "category": "timestral",
+      "start_ms": 2236.9,
+      "end_ms": 2401.0,
+      "duration_ms": 164.1,
+      "meta": {
+        "model": "Timestral-209M",
+        "horizon": 2
+      }
+    },
+    {
+      "name": "timestral.forecast_demand_48h",
+      "category": "timestral",
+      "start_ms": 2401.0,
+      "end_ms": 2659.8,
+      "duration_ms": 258.8,
+      "meta": {
+        "model": "Timestral-209M",
+        "horizon": 48
+      }
+    },
+    {
+      "name": "timestral.forecast_epex_48h",
+      "category": "timestral",
+      "start_ms": 2659.8,
+      "end_ms": 2927.2,
+      "duration_ms": 267.3,
+      "meta": {
+        "model": "Timestral-209M",
+        "horizon": 48
+      }
+    },
+    {
+      "name": "physics.find_optimal_schedule_48h + rules.critic",
+      "category": "physics",
+      "start_ms": 2927.2,
+      "end_ms": 2930.3,
+      "duration_ms": 3.2,
+      "meta": {
+        "mode": "NOMINAL"
+      }
+    }
+  ],
+  "measured_deterministic_total_ms": 2930.3,
+  "scores": {
+    "asn_physics_compliance": 0.7,
+    "uncertainty_tradeoff_score": null
+  },
+  "missing_live_llm_fields": [
+    "langfuse_trace_id",
+    "mistral_tokens_in_out",
+    "llm_cost_usd",
+    "uncertainty_tradeoff_score"
+  ]
+}

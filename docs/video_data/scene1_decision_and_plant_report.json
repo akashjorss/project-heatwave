@@ -1,0 +1,222 @@
+{
+  "scenario_at_utc": "2022-07-18T23:00:00Z",
+  "plant_key": "golfech",
+  "model_size": "Timestral-209M",
+  "horizon_h": 48,
+  "what_actually_happened_48h": {
+    "t_up_at_origin_c": 26.18,
+    "t_up_max_measured_48h_c": 28.47,
+    "t_up_min_measured_48h_c": 23.69,
+    "t_up_crosses_28c_at": "2022-07-19T16:00:00Z",
+    "full_power_t_down_q50_first_crosses_28c_at": "2022-07-19T14:00:00Z",
+    "full_power_t_down_q90_first_crosses_28c_at": "2022-07-19T12:00:00Z",
+    "note": "Check real crossings above — do NOT use invented '20 July' crossing if real data crosses earlier/later!"
+  },
+  "agent_decisions_row": {
+    "decision_id": "dec_20220718_2300_golfech_48h",
+    "plant_key": "golfech",
+    "scenario_at": "2022-07-18T23:00:00Z",
+    "model_size": "Timestral-209M",
+    "mode": "NOMINAL",
+    "recommended_power_pct": 100.0,
+    "lead_hours": 0,
+    "is_day_ahead": 0,
+    "max_t_down_q50_c": 27.09,
+    "max_t_down_q90_c": 28.74,
+    "full_power_max_t_down_q50_c": 27.09,
+    "full_power_max_t_down_q90_c": 28.74,
+    "asn_risk_pct": 34,
+    "full_power_asn_risk_pct": 34,
+    "estimated_cost_eur": 0.0,
+    "intraday_penalty_eur": 0.0,
+    "hitl_status": "PENDING",
+    "langfuse_trace_id": null,
+    "langfuse_note": "MISTRAL_API_KEY and LANGFUSE_SECRET_KEY are unset in .env; run agent/orchestrator.py with keys to attach live Langfuse trace_id & LLM judge score."
+  },
+  "plant_report": {
+    "plant_key": "golfech",
+    "plant_name": "CNPE Golfech",
+    "as_of_utc": "2022-07-18T23:00:00Z",
+    "mode": "NOMINAL",
+    "upstream_temp_c": 26.18,
+    "upstream_flow_m3s": 70.1,
+    "forecast_model": "Timestral-209M",
+    "remit_ceiling": {
+      "installed_mw": 2620.0,
+      "available_mw": 1610.0,
+      "offline_mw": 1010.0,
+      "unit_ceilings": {
+        "GOLFECH 1": 1310.0,
+        "GOLFECH 2": 300.0
+      },
+      "active_notices_count": 1
+    },
+    "active_remit_notices_count": 1,
+    "resolved_asn_rules": {
+      "plant_key": "golfech",
+      "centrale": "GOLFECH",
+      "legal_ref": "Arrêté ministériel du 18 septembre 2006",
+      "stat_mode": "moyen",
+      "normal": {
+        "centrale": "GOLFECH",
+        "plant_key": "golfech",
+        "river": "Garonne",
+        "tranche": null,
+        "special_conditions": null,
+        "is_cce": false,
+        "max_t_down": {
+          "op": "<",
+          "value": 28.0,
+          "lower": null
+        },
+        "max_delta_t": {
+          "op": "<",
+          "value": 1.25,
+          "lower": null
+        },
+        "max_t_discharge": null,
+        "stat_mode": "moyen",
+        "zero_discharge": false,
+        "raw_t_down": "< 28",
+        "raw_delta_t": "< 1,25"
+      },
+      "cce": {
+        "centrale": "GOLFECH",
+        "plant_key": "golfech",
+        "river": "Garonne",
+        "tranche": null,
+        "special_conditions": "Conditions climatiques exceptionnelles",
+        "is_cce": true,
+        "max_t_down": {
+          "op": "<=",
+          "value": 30.0,
+          "lower": null
+        },
+        "max_delta_t": {
+          "op": "<=",
+          "value": 1.25,
+          "lower": null
+        },
+        "max_t_discharge": null,
+        "stat_mode": "moyen",
+        "zero_discharge": false,
+        "raw_t_down": "≤ 30",
+        "raw_delta_t": "≤ 1,25"
+      }
+    },
+    "full_power_evaluation": {
+      "label": "Full power (100% / Carnot ceiling)",
+      "power_pct": 100.0,
+      "lead_hours": 0,
+      "is_day_ahead": false,
+      "schedule_type": "INTRADAY",
+      "max_t_down_q50_c": 27.09,
+      "max_t_down_q90_c": 28.74,
+      "max_hourly_t_down_q90_c": 31.3,
+      "max_delta_t_q90_c": 1.49,
+      "peak_step_h": 37,
+      "first_risk_step_h": 1,
+      "asn_risk_pct": 34,
+      "cce_breach_q50": false,
+      "cce_breach_q90": true,
+      "xenon_lockout_triggered": false,
+      "total_elec_mwh": 120475.5,
+      "lost_mwh": 0.0,
+      "lost_revenue_eur": 0.0,
+      "intraday_penalty_eur": 0.0,
+      "total_cost_eur": 0.0,
+      "legal_ref": "Arrêté ministériel du 18 septembre 2006"
+    },
+    "preventive_80pct_h12_evaluation": {
+      "label": "Preventive 80% at H+12h",
+      "power_pct": 80.0,
+      "lead_hours": 12,
+      "is_day_ahead": false,
+      "schedule_type": "INTRADAY",
+      "max_t_down_q50_c": 27.01,
+      "max_t_down_q90_c": 28.53,
+      "max_hourly_t_down_q90_c": 31.1,
+      "max_delta_t_q90_c": 1.25,
+      "peak_step_h": 32,
+      "first_risk_step_h": 1,
+      "asn_risk_pct": 20,
+      "cce_breach_q50": false,
+      "cce_breach_q90": true,
+      "xenon_lockout_triggered": false,
+      "total_elec_mwh": 105627.9,
+      "lost_mwh": 14847.5,
+      "lost_revenue_eur": 6863528.0,
+      "intraday_penalty_eur": 0.0,
+      "total_cost_eur": 6863528.0,
+      "legal_ref": "Arrêté ministériel du 18 septembre 2006"
+    },
+    "recommended_evaluation": {
+      "label": "Current schedule",
+      "power_pct": 100.0,
+      "lead_hours": 0,
+      "is_day_ahead": false,
+      "schedule_type": "HOLD",
+      "max_t_down_q50_c": 27.09,
+      "max_t_down_q90_c": 28.74,
+      "max_hourly_t_down_q90_c": 31.3,
+      "max_delta_t_q90_c": 1.49,
+      "peak_step_h": 37,
+      "first_risk_step_h": 1,
+      "asn_risk_pct": 34,
+      "cce_breach_q50": false,
+      "cce_breach_q90": true,
+      "xenon_lockout_triggered": false,
+      "total_elec_mwh": 120475.5,
+      "lost_mwh": 0.0,
+      "lost_revenue_eur": 0.0,
+      "intraday_penalty_eur": 0.0,
+      "total_cost_eur": 0.0,
+      "legal_ref": "Arrêté ministériel du 18 septembre 2006"
+    },
+    "candidates": [
+      {
+        "label": "Current schedule",
+        "power_pct": 100.0,
+        "lead_hours": 0,
+        "is_day_ahead": false,
+        "schedule_type": "HOLD",
+        "max_t_down_q50_c": 27.09,
+        "max_t_down_q90_c": 28.74,
+        "max_hourly_t_down_q90_c": 31.3,
+        "max_delta_t_q90_c": 1.49,
+        "peak_step_h": 37,
+        "first_risk_step_h": 1,
+        "asn_risk_pct": 34,
+        "cce_breach_q50": false,
+        "cce_breach_q90": true,
+        "xenon_lockout_triggered": false,
+        "total_elec_mwh": 120475.5,
+        "lost_mwh": 0.0,
+        "lost_revenue_eur": 0.0,
+        "intraday_penalty_eur": 0.0,
+        "total_cost_eur": 0.0,
+        "legal_ref": "Arrêté ministériel du 18 septembre 2006"
+      }
+    ],
+    "deterministic_critic": {
+      "passed": false,
+      "blocking_issues": [
+        "MISSING_REMIT_UMM(golfech): curtailment of 524 MW (>=100 MW) requires a draft REMIT UMM notice."
+      ],
+      "warnings": [
+        "BORON_EOC_CHECK(golfech): verify reactor fuel burnup <80% before deep modulation."
+      ],
+      "checks_run": [
+        "causality_guard",
+        "hitl_mandatory_gate",
+        "pwr_unit_commitment_p_min",
+        "asn_cce_eligibility_gate",
+        "quantile_q50_q90_presence",
+        "remit_100mw_umm_check",
+        "french_public_holidays",
+        "sensor_freshness_and_proxy_tier"
+      ],
+      "asn_physics_compliance": 0.7
+    }
+  }
+}

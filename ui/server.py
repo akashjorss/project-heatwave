@@ -342,8 +342,8 @@ def fetch_scenario_from_clickhouse(scenario_id: str) -> dict[str, Any]:
     remit_sql = f"""
     SELECT
         series_key AS notice_id,
-        ifNull(formatDateTime(issued_at, '%Y-%m-%dT%H:%M:%SZ'), '') AS issued_at_utc,
-        ifNull(formatDateTime(observed_at, '%Y-%m-%dT%H:%M:%SZ'), '') AS start_at_utc,
+        ifNull(formatDateTime(issued_at, '%Y-%m-%dT%H:%i:%SZ'), '') AS issued_at_utc,
+        ifNull(formatDateTime(observed_at, '%Y-%m-%dT%H:%i:%SZ'), '') AS start_at_utc,
         JSONExtractString(payload, 'nom') AS unit_name,
         JSONExtractString(payload, 'cause') AS cause,
         JSONExtractFloat(payload, 'puissance_maximale_mw') AS max_mw,
