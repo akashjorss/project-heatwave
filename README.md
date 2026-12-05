@@ -14,6 +14,22 @@ python -m pip install -r requirements.txt
 
 The Python client connects to a native ClickHouse server or a shared ClickHouse Cloud instance.
 
+## Load the data
+
+Set the ClickHouse connection variables from `.env.example` in your local `.env`. From the repository root, run a date-bounded backfill, fetch a live snapshot, or load a complete Chronos subset.
+
+```bash
+python scripts/ingest.py backfill --start 2026-06-01 --end 2026-09-01
+python scripts/ingest.py live
+python scripts/ingest.py chronos --subset monash_electricity_hourly
+```
+
+The backfill end date is exclusive. Use `--weather previous` for older periods that need Open-Meteo's fixed lead-time GFS archive. `live` fetches one snapshot per run.
+
+The `source_records` table keeps each source payload, its URL, and its observation and issue times when available. Use `FINAL` when you need repeat imports deduplicated before background merges finish. Open-Meteo archived issue times are model initialization times. Chronos tables preserve the original arrays, with one row per time series.
+
+The full EDF REMIT and national and regional RTE archives use their own tables. The SQL in [`scripts/import_archives.sql`](scripts/import_archives.sql) loads each complete public export from the SQL console with an account that can read external URLs.
+
 ## System overview
 
 ```text
