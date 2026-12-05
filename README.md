@@ -2,6 +2,18 @@
 
 Mistral × ClickHouse hackathon project. Replay a French heatwave, forecast the next 24 hours of electricity demand, and show when peak demand coincides with publicly reported heat-related reductions in nuclear generation.
 
+## Python setup
+
+Use Python 3.11 and Git. From the repository root, create a virtual environment and install the dependencies.
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+
+The Python client connects to a native ClickHouse server or a shared ClickHouse Cloud instance.
+
 ## System overview
 
 ```text
@@ -48,7 +60,7 @@ The demo uses public data sources that can be accessed without API keys.
 | --- | --- |
 | Mistral Large | `MISTRAL_API_KEY` from Mistral Studio. [Mistral setup](https://docs.mistral.ai/inference/quickstarts/send-your-first-request) |
 | Langfuse | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, and `LANGFUSE_BASE_URL` for the project instance. [Langfuse setup](https://langfuse.com/docs/evaluation/get-started/offline) |
-| ClickHouse | Local Docker needs no cloud key. A shared ClickHouse Cloud instance needs its SQL endpoint, database username, and password. [ClickHouse connection setup](https://clickhouse.com/integrations/clickhouse_client) |
+| ClickHouse | SQL endpoint and any database credentials required by the server. [ClickHouse connection setup](https://clickhouse.com/integrations/clickhouse_client) |
 | Timestral | Local inference with public model weights needs no API key. [Timestral setup](https://github.com/mistralai/timestral) |
 
 Keep credentials in local environment variables or an untracked `.env` file.

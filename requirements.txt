@@ -1,0 +1,13 @@
+# Database, model API, and tracing
+clickhouse-connect
+mistralai
+langfuse>=5,<6
+
+# Public data ingestion and configuration
+httpx
+numpy
+pandas
+python-dotenv
+
+# Local forecasting (includes PyTorch)
+timestral @ git+https://github.com/mistralai/timestral.git@v1.0.0
