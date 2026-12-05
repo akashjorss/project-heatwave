@@ -481,7 +481,7 @@ function buildTrees() {
 }
 
 // ------------------------------------------------------------------ replay state
-const cur = { i: 0, T: 0, Q: 0, A: 0, dT: 0, avail: { B1: 915, B2: 915 }, what: 1, playing: true, speed: 4, mode: 'natural', sunFollow: true, view: 'map' };
+const cur = { i: 0, T: 0, Q: 0, A: 0, dT: 0, avail: { B1: 915, B2: 915 }, what: 1, playing: true, speed: 2, mode: 'natural', sunFollow: true, view: 'map' };
 const fmtMW = (v) => (v == null ? '--' : `${Math.round(v)} MW`);
 const lerp = (arr, x) => { const i = Math.max(0, Math.min(arr.length - 1.001, x)), a = Math.floor(i), b = Math.min(arr.length - 1, a + 1), f = i - a; return arr[a] == null ? arr[b] : arr[b] == null ? arr[a] : arr[a] * (1 - f) + arr[b] * f; };
 function heating(i, what) {
@@ -508,7 +508,7 @@ function applyState() {
   cur.avail.B1 = lerp(replay.unit_avail_mw.B1, i); cur.avail.B2 = lerp(replay.unit_avail_mw.B2, i);
   cur.dT = heating(i, cur.what);
   $('clock').textContent = fmtDate(d);
-  $('vT').textContent = cur.T.toFixed(1); $('vQ').textContent = cur.Q.toFixed(0); $('vA').textContent = cur.A.toFixed(1);
+  $('vT').textContent = cur.T.toFixed(1); $('vQ').textContent = cur.Q.toFixed(0); $('vA').textContent = cur.A == null ? '--' : cur.A.toFixed(1);
   for (const u of ['B1', 'B2']) { $('v' + u).textContent = fmtMW(cur.avail[u] * cur.what); $('b' + u).style.width = (cur.avail[u] * cur.what / 915 * 100) + '%'; }
   $('vD').textContent = cur.dT.toFixed(2);
   const gf = $('gFill'); gf.style.width = Math.min(100, cur.dT / 1.5 * 100) + '%'; gf.style.background = cur.dT >= 1 ? '#f2584c' : cur.dT >= 0.85 ? '#ee8a3a' : cur.dT >= 0.7 ? '#e6b84a' : '#8fa3b8';
@@ -639,7 +639,6 @@ async function main() {
   bindUI(); resize();
   const q = new URLSearchParams(location.search);
   if (q.has('i')) { cur.i = +q.get('i'); cur.playing = false; $('play').textContent = 'Play'; }
-  if (q.has('mode')) setMode(q.get('mode'));
   if (q.has('still')) controls.autoRotate = false;
   if (q.has('cam')) { const v = q.get('cam').split(',').map(Number); camera.position.set(v[0], v[1], v[2]); if (v.length > 5) controls.target.set(v[3], v[4], v[5]); }
   const clock = new THREE.Clock(); let time = 0, frameNo = 0;

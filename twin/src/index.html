@@ -16,7 +16,7 @@
   <nav class="crumbs"><a id="crumbFrance" class="on">France</a><span id="crumbSep" class="hidden">/</span><a id="crumbPlant" class="hidden">Saint-Laurent B</a></nav>
   <div class="clockbox"><span id="ribbon" class="ribbon">REPLAY</span><span id="clock">...</span></div>
   <button id="bAudit" title="Open the agent log"><i id="auditDot"></i><span id="auditWord">--</span><small>Agent log</small></button>
-  <button id="bCopilot" title="Ask the copilot a question">Copilot</button>
+  <button id="bCopilot" title="Ask Copilotstral a question">Copilotstral</button>
   <div class="kpis">
     <div class="kpi"><label>National demand</label><div><b id="kDemand">--</b><small>GW</small></div></div>
     <div class="kpi"><label>Nuclear available</label><div><b id="kNuc">--</b><small id="kNucOf">/ -- GW</small></div></div>
@@ -24,7 +24,7 @@
   </div>
   <div class="transport">
     <button id="play">Pause</button>
-    <select id="speed"><option value="4" selected>normal</option><option value="14">fast</option></select>
+    <select id="speed"><option value="2" selected>normal</option><option value="4">2x</option><option value="12">fast</option></select>
   </div>
 </header>
 
@@ -47,7 +47,7 @@
       <div class="gauge"><div id="gFill"></div><div class="lim"></div></div>
       <div class="gl"><span id="vMargin"></span><span>limit 1.0 °C</span></div>
       <div class="what">
-        <label>What if the plant runs at <b id="vW">100% of its available power</b></label>
+        <label>What if the plant is brought to <b id="vW">100% of its available power</b></label>
         <input id="what" type="range" min="0" max="100" value="100" step="5">
       </div>
     </div>
@@ -72,9 +72,6 @@
   <canvas id="gl"></canvas>
   <canvas id="map"></canvas>
   <div id="labels" class="onlytwin"></div>
-  <div id="views" class="onlytwin seg">
-    <button data-v="natural" class="on">Natural</button><button data-v="temp">River temperature</button><button data-v="heat">Heating</button>
-  </div>
   <div id="legend" class="hidden">
     <div id="legTitle"></div>
     <canvas id="legBar" width="220" height="10"></canvas>
@@ -86,7 +83,7 @@
 <div id="tip" class="hidden"></div>
 
 <footer id="bottom">
-  <div class="charts"><canvas id="chart"></canvas><canvas id="chart2" class="onlytwin"></canvas></div>
+  <div class="charts"><canvas id="chart"></canvas><canvas id="chart2"></canvas><div id="orch" class="onlymap"></div></div>
   <canvas id="scrub"></canvas>
 </footer>
 
@@ -96,7 +93,7 @@
 </aside>
 
 <aside id="copilot" class="hidden">
-  <div class="auh"><div><b>Copilot</b><span>Mistral Small. Answers questions about what is on screen. It takes no decisions.</span></div><button id="coClose">Close</button></div>
+  <div class="auh"><div><b>Copilotstral</b><span>Mistral Small. Answers questions about what is on screen. It takes no decisions.</span></div><button id="coClose">Close</button></div>
   <div id="coBody"></div>
   <div id="coSug"></div>
   <form id="coForm"><input id="coIn" type="text" placeholder="Ask about this plant, the fleet or the forecast" autocomplete="off"><button id="coSend" type="submit">Send</button></form>
