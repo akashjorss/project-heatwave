@@ -342,6 +342,8 @@ function renderSite(i) {
     fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct)}%</em> of available power, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
     fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant.</p>') +
     fold('s3', 'EDF notices', notices.length ? notices.length + ' in the next 72 h' : 'none in the next 72 h', notices.length ? '<ul>' + notices.map((n) => `<li><em>${esc(n.unit)}</em> at ${fmt(n.available_mw)} MW, ${dt(n.start)} to ${dt(n.end)}${n.cause ? ' (' + esc(n.cause) + ')' : ''}</li>`).join('') + '</ul>' : '<p>Both reactors are declared fully available.</p>') +
+    (() => { const fr = flowReview(c); if (!fr) return ''; const sh = flowShift(fr), ev = fr.evidence || {}, hs = fr.hindsight || {}, co = fr.correction || {}, b3 = co.first_day_flow_q10_q50_q90_before_m3s, a3 = co.first_day_flow_q10_q50_q90_after_m3s;
+      return fold('s6', 'Flow forecast check', sh != null ? shiftWords(sh) : 'kept', `<p><em>${esc(fr.verdict || '')}</em></p>${fr.flow_review ? `<p>${esc(fr.flow_review)}</p>` : ''}${b3 && a3 ? `<p>First day, median flow: ${fmt(b3[1], 1)} to <em>${fmt(a3[1], 1)} m³/s</em>.</p>` : ''}${ev.upstream_mean_change_last_day_pct != null ? `<p>Upstream stations changed ${fmt(ev.upstream_mean_change_last_day_pct, 1)}% on the last day; the forecast implied ${fmt(ev.change_the_forecast_implies_pct, 1)}%.</p>` : ''}${hs.mae_before_m3s != null ? `<p>In hindsight, error ${fmt(hs.mae_before_m3s, 1)} m³/s before the check, ${fmt(hs.mae_after_m3s, 1)} after.</p>` : ''}`); })() +
     fold('s4', 'Checks', warns.length ? warns.length + ' warning' + (warns.length > 1 ? 's' : '') : 'no warnings', warns.length ? '<ul>' + warns.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>' : '<p>No warnings.</p>') +
     fold('s5', 'Audit trail', c && c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', c ? `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}<p><a data-open="audit">Open the agent log</a></p>` : '');
   wireFolds(box); for (const el of box.querySelectorAll('a[data-open]')) el.onclick = () => openAudit(true);
@@ -369,7 +371,7 @@ function renderAudit(i) {
     const sites = acts.slice().sort((x, y) => (isKeep(x) ? 1 : 0) - (isKeep(y) ? 1 : 0)).map((a) => `<div class="site"><b>${esc(plantName(a.plant_key))}</b>: <span class="w">${esc(actLine(a))}</span>${a.rationale ? '<br>' + esc(a.rationale) : ''}</div>`).join('');
     const slr = (c.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || ''));
     const b = `<p>${esc(c.headline || '')}</p>${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}
-      ${tensionHtml(c)}${reviewHtml(c, !!S.open['c' + c.t_idx + 'f'])}${plantAgentHtml(slr, 'c' + c.t_idx + 'p', !!S.open['c' + c.t_idx + 'p'])}
+      ${tensionHtml(c)}${reviewHtml(c, !!S.open['c' + c.t_idx + 'f'])}${flowReview(c) ? `<div class="stat">River flow forecast, checked by the Saint-Laurent agent: ${esc(flowReview(c).verdict || (flowShift(flowReview(c)) != null ? shiftWords(flowShift(flowReview(c))) : 'kept'))}</div>` : ''}${plantAgentHtml(slr, 'c' + c.t_idx + 'p', !!S.open['c' + c.t_idx + 'p'])}
       ${reqs.length ? `<div class="reqs"><div class="reqt">Derogation requests to the nuclear safety authority (ASN)</div>${reqHtml}${aps ? `<div class="stat">If all are approved: ${fmt(aps.returns_mw_at_demand_peak)} MW back at the demand peak; offline for environmental constraints at the peak goes from ${fmt(aps.environmental_offline_at_peak_mw_before)} to ${fmt(aps.environmental_offline_at_peak_mw_after)} MW.</div>` : ''}</div>` : ''}
       <div class="kv">${tenLine}<span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
         <span>Nuclear offline (EDF notices)</span><span>${gw(nc.offline_nuclear_remit_mw)} GW</span>
@@ -447,6 +449,11 @@ $('bCopilot').onclick = () => openCopilot($('copilot').classList.contains('hidde
 $('coForm').onsubmit = (e) => { e.preventDefault(); ask($('coIn').value); };
 $('coIn').addEventListener('keydown', (e) => e.stopPropagation());
 
+// the Saint-Laurent plant agent's check of the Timestral river flow forecast (key flow_forecast_review, optional)
+const flowReview = (c) => (c && c.flow_forecast_review) || null;
+const flowShift = (fr) => (fr && fr.correction && fr.correction.shift_pct != null ? fr.correction.shift_pct : null);
+const shiftWords = (p) => `${p < 0 ? 'lowered' : 'raised'} ${Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0).replace(/\.0$/, '')}%`;
+
 // ------------------------------------------------------------------ orchestrator strip (map view)
 function renderOrch(i) {
   const box = $('orch'); if (!box) return;
@@ -457,12 +464,13 @@ function renderOrch(i) {
   const s1 = cor.length ? cor.map((x) => `<em>${dw(x.date)}</em> lowered ${Math.round((1 - x.factor) * 100)}%: peak ${gw(x.day_peak_q50_mw_before)} to <em>${gw(x.day_peak_q50_mw_after)} GW</em>`).join('; ') : 'Timestral demand forecast kept as it is';
   const lv = String(ten.level || '').toLowerCase(), s2 = ten.level ? `<em>${esc(lv.replace(/^./, (x) => x.toUpperCase()))}</em>: demand up to ${gw(ten.peak_demand_q90_mw ?? nc.peak_demand_q90_mw)} GW, price ${fmt(ten.published_day_ahead_peak_eur_mwh)} €/MWh` : 'not computed';
   const reps = c.plant_reports || [], env = reps.filter((r) => /ENVIRON/i.test(r.mode || '')), s3 = `${reps.length} sites read, <em>${env.length}</em> limited by the environment${env.length ? ': ' + env.slice(0, 4).map((r) => esc(plantName(r.plant_key))).join(', ') + (env.length > 4 ? '…' : '') : ''}`;
+  const fsh = flowShift(flowReview(c)), s3b = fsh != null ? `. Saint-Laurent's agent <em>${shiftWords(fsh)}</em> the river flow forecast` : '';
   const tot = reqs.reduce((a, r) => a + (mwOf(r) || 0), 0), s4 = reqs.length ? `Asks the safety authority for <em>${reqs.length} derogation${reqs.length > 1 ? 's' : ''}</em>: ${reqs.map((r) => esc(plantName(r.plant_key))).join(', ')}, <em>+${fmt(tot)} MW</em> at the peak` : 'No request: every plant stays within its published plan';
   const done = reqs.filter((r) => S.decisions[r.request_id]), ok = done.filter((r) => S.decisions[r.request_id].status === 'approved').length;
   box.innerHTML = `<div class="orh"><b>What the orchestrator did</b><span>cycle of ${when(new Date(c.as_of_utc))}</span></div>
     <div class="ost ${cor.length ? 'chg' : 'ok'}"><i>1</i><b>Checked the forecast</b><span>${s1}</span></div>
     <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
-    <div class="ost ${env.length ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}</span></div>
+    <div class="ost ${env.length || fsh != null ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}${s3b}</span></div>
     <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
     <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
   $('orOpen').onclick = () => openAudit(true);
@@ -542,18 +550,21 @@ function drawPrice(i) {
   legend(f, [[T.measured, 'published'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]]]);
 }
 function drawFlow(i) {
-  if (S.view !== 'twin') return; // France view shows demand only: the price curve follows it closely const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
-  let [lo, hi] = rangeOf(arr, f.a, i); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
+  if (S.view !== 'twin') return; // France view shows demand only: the price curve follows it closely
+  const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
+  const fr = flowReview(cycleAt(D.adv, i)), fsh = flowShift(fr), bef = fr && fr.flow_before_review && fr.flow_before_review.t_idx ? fr.flow_before_review : null, tser = bef || ser, corr = fsh != null && tser ? tser.q50.map((v) => v * (1 + fsh / 100)) : null;
+  let [lo, hi] = rangeOf(arr, f.a, i); if (tser) for (let j = 0; j < tser.t_idx.length; j++) { lo = Math.min(lo, tser.q10[j], corr ? corr[j] : 1e9); hi = Math.max(hi, tser.q90[j], corr ? corr[j] : -1e9); }
   const Y = yAxis(f, lo, hi); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
   // rain upstream: bars hanging from the top, solid when it has fallen, outlined when forecast
   const wx = D.wx, PM = 4, bw = Math.max(1.5, f.w / 168 - 0.6), yb = (mm) => Math.min(f.h * 0.5, mm / PM * f.h * 0.5);
   if (wx) { c.fillStyle = 'rgba(96,160,214,.85)'; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(wx.precip_mm.length - 1, Math.floor(i)); t++) { const v = wx.precip_mm[t]; if (v > 0.02) c.fillRect(f.X(t) - bw / 2, f.Tp, bw, yb(v)); }
     const wc = cycleAt(wx, i); if (wc) { c.fillStyle = 'rgba(96,160,214,.4)'; wc.precip_fc.t_idx.forEach((t, j) => { const v = wc.precip_fc.mm[j]; if (t > i && v > 0.02) c.fillRect(f.X(t) - bw / 2, f.Tp, bw, yb(v)); }); } }
-  if (ser) { band(f, Y, ser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, ser.t_idx, ser.q50); c.stroke(); c.setLineDash([]); }
+  if (tser) { band(f, Y, tser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, tser.t_idx, tser.q50); c.stroke(); c.setLineDash([]); }
+  if (corr) { c.strokeStyle = T.simulated; c.lineWidth = 2; pathOf(c, f.X, Y, tser.t_idx, corr); c.stroke(); }
   measured(f, Y, arr, i); c.restore(); nowLine(f, i);
   c.font = `500 11px ${FONT}`; c.textAlign = 'left'; c.fillStyle = 'rgba(150,196,236,.9)'; c.fillText('rain', f.L + f.w + 5, f.Tp + 6); c.fillText(PM + ' mm/h', f.L + f.w + 5, f.Tp + f.h * 0.5);
   c.strokeStyle = 'rgba(150,196,236,.35)'; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(f.L, f.Tp + f.h * 0.5); c.lineTo(f.L + f.w, f.Tp + f.h * 0.5); c.stroke(); c.setLineDash([]);
-  legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast', [6, 4]], ['rgba(96,160,214,.9)', f.w > 380 ? 'rain upstream (bars, from the top)' : 'rain upstream']]);
+  legend(f, [[T.measured, 'measured'], [T.forecast, corr ? 'Timestral' : 'Timestral forecast', [6, 4]], ...(corr ? [[T.simulated, `after the plant agent's check (${shiftWords(fsh)})`]] : []), ['rgba(96,160,214,.9)', f.w > 380 && !corr ? 'rain upstream (bars, from the top)' : 'rain']]);
 }
 function drawScrub(i) {
   const [c, W, H] = sizeCanvas(scrubC); const n = tw().replay.t.length, L = 42, R = 16, w = W - L - R, X = (t) => L + t / (n - 1) * w, y = H / 2;
