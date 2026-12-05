@@ -66,7 +66,7 @@ RAW_COLUMNS = (
 )
 
 
-def clickhouse_client():
+def clickhouse_client(send_receive_timeout=160):
     return clickhouse_connect.get_client(
         host=os.environ["CLICKHOUSE_HOST"],
         port=int(os.environ.get("CLICKHOUSE_PORT", "8443")),
@@ -75,7 +75,7 @@ def clickhouse_client():
         password=os.environ["CLICKHOUSE_PASSWORD"],
         secure=os.environ.get("CLICKHOUSE_SECURE", "true").lower() == "true",
         connect_timeout=15,
-        send_receive_timeout=160,
+        send_receive_timeout=send_receive_timeout,
     )
 
 

@@ -30,6 +30,8 @@ The `source_records` table keeps each source payload, its URL, and its observati
 
 The full EDF REMIT and national and regional RTE archives use their own tables. Run [`scripts/import_archives.sql`](scripts/import_archives.sql) using an account that can read external URLs. Use a SQL client with a long query timeout for the full regional export.
 
+To mirror all 67 Chronos subsets, run `python scripts/import_chronos_collection.py` with a database user that can read external URLs. ClickHouse reads the pinned Hugging Face revision directly. The importer verifies source file row counts and resumes incomplete tables when rerun.
+
 ## System overview
 
 ```text
