@@ -45,18 +45,29 @@ Public weather, river, demand, and generation notice data
                           |
          +----------------+----------------+
          |  Timestral (called from SQL)    |
-         |  Demand (MW) & river temp (°C)  |
+         |  Demand, EPEX SPOT, T_up & Q    |
          |  quantiles: q10 / q50 / q90     |
          +----------------+----------------+
                           |
                           v
-         Mistral Large 4 (Orchestrator)
-    +-----------+-----------+-----------+-----------+
-    | Data      | Forecast  | Critic    | Drafter   |
-    | Agent     | Agent     | Agent     | Agent     |
-    | (SQL)     | (Timestral| (risk &   | (operator |
-    |           |  via SQL) |  HITL)    |  order)   |
-    +-----------+-----------+-----------+-----------+
+     +--------------------+--------------------+
+     | Plant Compliance Agents (1 per CNPE)    |
+     | Golfech | Saint-Laurent | Tricastin ... |
+     | SQL + Timestral + heatwave/physics.py   |
+     +--------------------+--------------------+
+                          | PlantReports
+                          v
+     +-----------------------------------------+
+     | National Grid Coordinator (Large 4)     |
+     | Demand, EPEX SPOT, REMIT outages,       |
+     | cross-plant dispatch & derogation trade |
+     +--------------------+--------------------+
+                          |
+                          v
+     +-----------------------------------------+
+     | Critic / Safety Gatekeeper (Large 4)    |
+     | Uncertainty, holidays/REMIT, PWR checks |
+     +--------------------+--------------------+
                           |
                           v
          Human-in-the-Loop Operator Approval
@@ -90,11 +101,11 @@ See [docs/physics_and_operations.md](docs/physics_and_operations.md) for the ful
 
 ## Multi-agent prescription & HITL
 
-- **Orchestrator (Mistral Large 4):** plans the investigation on each replay step or injected incident, delegates to specialist agents, and produces the final prescription with explicit uncertainty bounds (`q90` vs `q50`).
-- **Data Agent:** runs ClickHouse SQL queries over causal observations, multi-station river data, archived weather forecasts, and published EDF notices.
-- **Forecast Agent:** invokes Timestral from ClickHouse SQL (logging `created_at`, `model_size`, and quantiles in ClickHouse) and compares against the weekly baseline.
-- **Critic Agent:** checks forecast uncertainty spread (`q90 - q10`), validates physical/regulatory constraints (ASN limits, active EDF notices, data freshness), and stops to require **human-in-the-loop (HITL)** approval before any risky action.
-- **Drafter Agent:** drafts the actionable operator schedule/order (e.g., Day-Ahead vs Intraday dispatch adjustment or grid tension alert) into a sandbox for human approval.
+- **Plant Compliance Agents (1 per CNPE — Golfech, Saint-Laurent, Tricastin…):** each plant agent queries its own official ASN limits and river history from ClickHouse, forecasts upstream `T_up` and `Q` with Timestral, runs `heatwave/physics.py` to compute downstream `T_down` quantile cones (`q50 / q90`) and Day-Ahead vs. Intraday options, and reports local compliance margins upward.
+- **National Grid & Fleet Coordinator (Mistral Large 4):** queries national demand, EPEX SPOT prices, French holidays, and all published EDF REMIT maintenance/outage notices from ClickHouse, runs Timestral for national demand and price forecasts, and arbitrates across plants (balancing Day-Ahead cuts, peak-hour grid security, and temporary ASN derogation prep).
+- **Critic / Safety Gatekeeper (Mistral Large 4):** checks uncertainty spread (`q90 - q10`), data freshness, missed contextual signals (e.g., French public holidays like July 14, newly published REMIT notices, Day-Ahead gate `< 12h`), and physical PWR constraints before requiring **human-in-the-loop (HITL)** approval in a sandbox.
+
+See [docs/agents_architecture.md](docs/agents_architecture.md) for the full agent handoff flow, JSON schemas (`PlantReport`, `NationalDispatchPrescription`, `CriticVerdict`), and Langfuse tracing/evals specification.
 
 ## Backtest, ClickHouse & Langfuse evaluation
 
