@@ -126,8 +126,12 @@ PLANTS: dict[str, PlantSpec] = {
         max_downstream_temp_c=28.0,  # Chart reference line only; Loire has no legal T_aval cap
         max_delta_t_c=1.0,
         vigilance_flow_m3s=100.0,
-        thermal_coeff_k=0.035,
-        min_flow_clamp_m3s=30.0,
+        # 15.8 / 1830: both units at full output heat the Loire by 15.8 / Q degC, calibrated on the
+        # peak heating EDF reported for 2025 (0.574 degC at 27.5 m3/s at Orleans). With 0.035 the
+        # 1 degC limit was exceeded on 111 of 122 days of June to September 2026, a summer in
+        # which EDF published no environmental outage notice for this plant.
+        thermal_coeff_k=0.00863,
+        min_flow_clamp_m3s=15.0,  # Orleans fell to 22 m3/s in summer 2026
         temp_station_id="04051850",
         flow_station_id="K435001010",
         lat=47.720,
