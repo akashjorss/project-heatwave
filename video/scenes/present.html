@@ -1,0 +1,135 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<title>Heatwave · presentation</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<style>
+* { margin: 0; box-sizing: border-box }
+html, body { height: 100%; background: #17202B; overflow: hidden; font-family: 'Public Sans', sans-serif }
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; background: #F3EEE3 }
+#stage iframe { position: absolute; inset: 0; width: 1920px; height: 1080px; border: 0; opacity: 0; pointer-events: none; transition: opacity .6s cubic-bezier(.4,0,.2,1) }
+#stage iframe.on { opacity: 1 }
+#hit { position: absolute; inset: 0; z-index: 50; cursor: pointer }
+#bar { position: absolute; left: 0; bottom: 0; height: 4px; z-index: 60; background: #C23B22; transition: width .4s }
+#count { position: absolute; right: 18px; bottom: 14px; z-index: 60; font: 600 14px 'JetBrains Mono', monospace; color: rgba(243,238,227,.55); mix-blend-mode: difference }
+#notes { position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; padding: 18px 28px 22px; background: rgba(23,32,43,.94); color: #F3EEE3;
+  font: 400 20px/1.45 'Public Sans', sans-serif; display: none }
+#notes.on { display: block }
+#notes p { opacity: .4; margin-top: 4px } #notes p.now { opacity: 1 } #notes p.next { opacity: .7 }
+#notes b { font: 600 12px 'JetBrains Mono', monospace; letter-spacing: .08em; text-transform: uppercase; opacity: .6 }
+#help, #wait { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 80; padding: 22px 30px; border-radius: 12px;
+  background: rgba(23,32,43,.92); color: #F3EEE3; font: 400 18px/1.7 'Public Sans', sans-serif; transition: opacity .5s }
+#help kbd { font: 600 15px 'JetBrains Mono', monospace; padding: 1px 7px; border: 1px solid rgba(243,238,227,.4); border-radius: 5px }
+.gone { opacity: 0; pointer-events: none }
+</style></head>
+<body>
+<div id="stage"><div id="hit"></div><div id="bar"></div><div id="count"></div></div>
+<div id="notes"></div>
+<div id="wait">Preparing the scenes…</div>
+<div id="help" class="gone">
+  <kbd>→</kbd> <kbd>Space</kbd> or click · play the next beat (press again to skip ahead)<br>
+  <kbd>←</kbd> back a beat · <kbd>N</kbd> speaker notes · <kbd>F</kbd> full screen · <kbd>Home</kbd> start · <kbd>?</kbd> this help
+</div>
+<script src="deck.js"></script>
+<script>
+// Presenter for the video's scenes: each scene is a slide, each beat a sentence of its line.
+// A beat plays in real time, then holds on a quiet frame until you advance.
+const stage = document.getElementById('stage'), hit = document.getElementById('hit');
+const fit = () => { const k = Math.min(innerWidth / 1920, innerHeight / 1080); stage.style.transform = `scale(${k}) translate(-50%, -50%)`; };
+addEventListener('resize', fit); fit();
+
+// beats: sentences, with very short ones merged into the next ("June 2026." + "A record heatwave hits France.")
+const SC = DECK.map(s => {
+  const L = []; s.lines.forEach(l => { const p = L[L.length - 1]; if (p && p.short) { p.b = l[1]; p.text += ' ' + l[2]; p.short = l[1] - l[0] < 2.2; } else L.push({ a: l[0], b: l[1], text: l[2], short: l[1] - l[0] < 2.2 }); });
+  if (L.length > 1 && L[L.length - 1].short) { const z = L.pop(); L[L.length - 1].b = z.b; L[L.length - 1].text += ' ' + z.text; }
+  return { ...s, L };
+});
+const F = SC.map((s, i) => { const f = document.createElement('iframe'); f.src = s.page; f.style.zIndex = i; stage.insertBefore(f, hit); return f; });
+
+// a frame's signature: every element's attributes, inline style and text
+const sig = doc => [...doc.querySelectorAll('body *')].map(e => { let o = e.style.cssText; for (const a of e.attributes) o += a.value; return e.childElementCount ? o : o + e.textContent; });
+const moving = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n + Math.abs(a.length - b.length); };
+
+// hold on the first still moment after a sentence (two quiet samples running), before the next one moves;
+// where a scene never comes to rest between two sentences (a camera move), the two play as one beat
+function stops(s, f) {
+  const w = f.contentWindow, doc = f.contentDocument, out = [], dt = .05;
+  for (let k = 0; k < s.L.length; k++) {
+    if (k === s.L.length - 1) { out.push(s.length); break; }
+    const l = s.L[k], lo = l.b - .3, hi = Math.min(s.L[k + 1].a + 1.5, s.length - .1);
+    let best = null, bestN = Infinity, quiet = 0, prev = (w.seek(lo), sig(doc));
+    for (let t = lo; t <= hi; t += dt) {
+      w.seek(t + dt); const cur = sig(doc), n = moving(prev, cur); prev = cur;
+      if (n === 0) { if (++quiet === 2) { best = t - dt; bestN = 0; break; } } else quiet = 0;
+      if (n < bestN) { bestN = n; best = t; }
+    }
+    if (bestN > 6) { s.L[k + 1].a = l.a; s.L[k + 1].text = l.text + ' ' + s.L[k + 1].text; s.L.splice(k, 1); k--; continue; }
+    out.push(+best.toFixed(3));
+  }
+  w.seek(0); return out;
+}
+
+let cur = -1, beat = -1, t = 0, target = null, last = 0;
+const show = i => F.forEach((f, j) => { f.classList.toggle('on', j === i); f.style.zIndex = j === i ? 40 : j; });
+function hud() {
+  document.getElementById('count').textContent = `${cur + 1} / ${SC.length}`;
+  const total = SC.reduce((n, s) => n + s.stops.length, 0), done = SC.slice(0, cur).reduce((n, s) => n + s.stops.length, 0) + Math.max(0, beat + (target != null ? 1 : 0));
+  document.getElementById('bar').style.width = (100 * done / total) + '%';
+  const s = SC[cur], playing = target != null ? beat + 1 : beat;
+  document.getElementById('notes').innerHTML = `<b>${cur + 1} · ${s.id}</b>` + s.L.map((l, k) => `<p class="${k === playing ? 'now' : k === playing + 1 ? 'next' : ''}">${l.text}</p>`).join('');
+}
+function enter(i, at) {           // at = beat index to land on (no animation), or undefined to play the first beat
+  cur = i; show(i);
+  if (at == null) { beat = -1; t = 0; F[i].contentWindow.seek(0); play(); }
+  else if (at < 0) { beat = -1; t = 0; target = null; F[i].contentWindow.seek(0); }
+  else { beat = at; t = SC[i].stops[at]; target = null; F[i].contentWindow.seek(t); }
+  hud();
+}
+function play() { target = SC[cur].stops[beat + 1]; last = performance.now(); hud(); }
+function next() {
+  if (target != null) { t = target; F[cur].contentWindow.seek(t); beat++; target = null; hud(); return; }   // skip to the end of this beat
+  if (beat < SC[cur].stops.length - 1) play();
+  else if (cur < SC.length - 1) enter(cur + 1);
+}
+function back() {
+  if (target != null) { target = null; t = beat >= 0 ? SC[cur].stops[beat] : 0; F[cur].contentWindow.seek(t); hud(); return; }
+  if (beat > 0) { beat--; t = SC[cur].stops[beat]; F[cur].contentWindow.seek(t); hud(); }
+  else if (cur > 0) enter(cur - 1, SC[cur - 1].stops.length - 1);
+  else { beat = -1; t = 0; F[0].contentWindow.seek(0); hud(); }
+}
+function tick(now) {
+  if (target != null) {
+    t = Math.min(target, t + (now - last) / 1000); last = now; F[cur].contentWindow.seek(t);
+    if (t >= target) { beat++; target = null; hud(); }
+  }
+  requestAnimationFrame(tick);
+}
+
+const help = document.getElementById('help');
+addEventListener('keydown', e => {
+  const k = e.key;
+  if (['ArrowRight', ' ', 'PageDown', 'Enter', 'ArrowDown'].includes(k)) { e.preventDefault(); next(); }
+  else if (['ArrowLeft', 'PageUp', 'Backspace', 'ArrowUp'].includes(k)) { e.preventDefault(); back(); }
+  else if (k === 'n' || k === 'N') document.getElementById('notes').classList.toggle('on');
+  else if (k === 'f' || k === 'F') document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  else if (k === 'Home') enter(0, -1);
+  else if (k === 'End') enter(SC.length - 1, SC[SC.length - 1].stops.length - 1);
+  else if (k === '?') help.classList.toggle('gone');
+  else return;
+  if (k !== '?') help.classList.add('gone');
+});
+hit.addEventListener('click', next);
+hit.addEventListener('contextmenu', e => { e.preventDefault(); back(); });
+
+Promise.all(F.map(f => new Promise(r => f.addEventListener('load', r))))
+  .then(() => Promise.all(F.map(f => f.contentDocument.fonts.ready))).then(() => new Promise(r => setTimeout(r, 300)))
+  .then(() => {
+    SC.forEach((s, i) => s.stops = stops(s, F[i]));
+    window.STOPS = SC.map(s => s.stops);
+    document.getElementById('wait').classList.add('gone');
+    help.classList.remove('gone'); setTimeout(() => help.classList.add('gone'), 6000);
+    enter(0, -1); requestAnimationFrame(tick);   // waits for the first press
+    window.presenterReady = true;
+  });
+// for checking: jump to scene i, beat b
+window.go = (i, b) => enter(i, b);
+</script>
+</body></html>
