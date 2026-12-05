@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PROJECT HEATWAVE — Poste de Pilotage Prédictif Multi-Agents • Mistral × ClickHouse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/cockpit.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+  <!-- FULLSCREEN LIVE 3D DIGITAL TWIN BACKGROUND -->
+  <div id="scene3d-bg"></div>
+  <div class="scene-vignette"></div>
+
+  <!-- 3D PROJECTED TELEMETRY BEACONS -->
+  <div id="beacons-layer">
+    <div class="beacon-pin" id="beacon-upstream">
+      <div class="b-lbl">Amont Hub'Eau · T_up</div>
+      <div class="b-val" id="bValUp">26.2 °C · 74 m³/s</div>
+    </div>
+    <div class="beacon-pin" id="beacon-reactors">
+      <div class="b-lbl" id="bLblReactors">CNPE Golfech · 2×1310 MW</div>
+      <div class="b-val" id="bValReactors">95% · 2 489 MW</div>
+    </div>
+    <div class="beacon-pin" id="beacon-outfall">
+      <div class="b-lbl">Rejet Thermique · ΔT</div>
+      <div class="b-val" id="bValOutfall">+1.12 °C / 1.25 °C</div>
+    </div>
+    <div class="beacon-pin" id="beacon-downstream">
+      <div class="b-lbl">Aval Réglementé · T_down</div>
+      <div class="b-val" id="bValDown">27.32 °C (ASN 28°C)</div>
+    </div>
+  </div>
+
+  <!-- TACTICAL COCKPIT HUD OVERLAY -->
+  <div class="hud-shell">
+    <!-- TOP COMMAND BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">HW</div>
+        <div>
+          <div class="brand-title">
+            PROJECT HEATWAVE
+            <span style="font-size:9.5px;font-family:var(--font-mono);color:var(--mistral-hi);font-weight:600;background:var(--mistral-soft);padding:1px 6px;border-radius:4px;">Ahead of Time</span>
+          </div>
+          <div class="brand-sub">Timestral-28M • Mistral Large 4 • ClickHouse • Langfuse</div>
+        </div>
+      </div>
+
+      <!-- MULTI-SITE CNPE FLEET SELECTOR -->
+      <div class="fleet-pills" id="fleetPills">
+        <button class="plant-pill active" data-plant="golfech">
+          <span class="status-dot" id="dot-golfech"></span>
+          <span>Golfech</span>
+          <span class="pill-meta">Garonne</span>
+        </button>
+        <button class="plant-pill" data-plant="saint_laurent">
+          <span class="status-dot" id="dot-saint_laurent"></span>
+          <span>Saint-Laurent</span>
+          <span class="pill-meta">Loire</span>
+        </button>
+        <button class="plant-pill" data-plant="tricastin">
+          <span class="status-dot" id="dot-tricastin"></span>
+          <span>Tricastin</span>
+          <span class="pill-meta">Rhône</span>
+        </button>
+      </div>
+
+      <!-- CAUSAL REPLAY TRANSPORT -->
+      <div class="replay-bar">
+        <select id="scenarioSelect" class="hud-select" title="Fenêtre canicule historique">
+          <option value="jul_2022">Juil. 2022 · Multi-Sites</option>
+          <option value="jul_2025">Juil. 2025 · Rhône</option>
+          <option value="jul_2026">Juil. 2026 · Loire</option>
+        </select>
+        <button class="btn xs" id="btnStepBack" title="-1 heure">−1h</button>
+        <button class="btn xs primary" id="btnPlayPause" title="Lecture / Pause">▶</button>
+        <button class="btn xs" id="btnStepFwd" title="+1 heure">+1h</button>
+        <button class="btn xs" id="btnSpeed" title="Vitesse de rejeu">1×</button>
+        <div class="clock-readout" id="clockReadout">17 Juil. 2022 • 12:00 UTC</div>
+        <div class="scrubber-wrap">
+          <input type="range" id="timeScrubber" min="24" max="200" value="132" />
+          <div class="scrubber-marks"><span>J1</span><span>J5</span><span>J10</span></div>
+        </div>
+      </div>
+
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="btn" id="btnToggle3DFree" title="Masquer les panneaux pour explorer la centrale 3D">
+          <span>◎</span> Vue 3D Libre
+        </button>
+      </div>
+    </header>
+
+    <!-- WORKSPACE: LEFT DOCK | TRANSPARENT 3D CENTER | RIGHT DOCK -->
+    <main class="hud-workspace">
+      <!-- LEFT DOCK: TIMESTRAL PREDICTIONS & REACTOR PHYSICS -->
+      <aside class="dock dock-left">
+        <section class="panel" style="flex:1;">
+          <div class="panel-header">
+            <div class="panel-title">
+              <span class="accent-bar"></span>
+              <span id="leftPanelTitle">Prédictions Timestral • CNPE Golfech</span>
+            </div>
+            <span id="coolingBadge" style="font-family:var(--font-mono);font-size:9.5px;color:var(--cyan);">Circuit fermé</span>
+          </div>
+
+          <div class="panel-body">
+            <!-- LIVE TELEMETRY KPI STRIP -->
+            <div class="kpi-grid">
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>T_aval (T=0)</span><span id="kpiAsnLimit">ASN ≤ 28.0°</span></div>
+                <div class="kpi-val" id="kpiTdown">27.32 °C</div>
+                <div class="kpi-sub" id="kpiTdownSub">Pic q90 actuel : 28.9 °C</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>Échauffement ΔT</span><span id="kpiDtLimit">Max 1.25°</span></div>
+                <div class="kpi-val" id="kpiDeltaT">+1.12 °C</div>
+                <div class="kpi-sub" id="kpiTupSub">T_amont : 26.20 °C</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>Puissance REP</span><span id="kpiCarnot">Carnot 95.1%</span></div>
+                <div class="kpi-val" id="kpiPower">2 489 MW</div>
+                <div class="kpi-sub" id="kpiPowerSub">P_él 95% · P_th 95% (τ=2h)</div>
+              </div>
+              <div class="kpi-tile">
+                <div class="kpi-lbl"><span>Débit & Air</span><span id="kpiVigFlow">Vig. 85 m³/s</span></div>
+                <div class="kpi-val" id="kpiFlow">74.2 m³/s</div>
+                <div class="kpi-sub" id="kpiAir">Air : 37.8 °C · Garonne</div>
+              </div>
+            </div>
+
+            <!-- PRIMARY CHART: RIVER THERMAL CONE (TIMESTRAL + PHYSICS) -->
+            <div class="chart-block">
+              <div class="chart-head">
+                <div class="chart-title">Température Fleuve : Timestral T_up → Physique T_down (+36h)</div>
+                <label style="display:inline-flex;align-items:center;gap:4px;font-family:var(--font-mono);font-size:9px;color:var(--text-2);cursor:pointer;">
+                  <input type="checkbox" id="chkBaseline" checked style="accent-color:var(--cyan);" /> J-7
+                </label>
+              </div>
+              <div class="chart-legend">
+                <span class="leg-item"><i class="leg-swatch" style="background:#2dd4bf;"></i>Observé</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#ef4444;"></i>Actuel q90</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#22c55e;"></i>Prescrit q50–q90</span>
+                <span class="leg-item"><i class="leg-swatch" style="background:#a78bfa;"></i>Manuel</span>
+              </div>
+              <div class="chart-canvas-wrap">
+                <canvas id="chartPrimary"></canvas>
+              </div>
+            </div>
+
+            <!-- SECONDARY CHART: GRID / POWER / FLOW -->
+            <div class="chart-block">
+              <div class="chart-head">
+                <div class="chart-title" id="secChartTitle">Demande FR (GW) & EPEX SPOT (€/MWh)</div>
+                <div class="seg-tabs" id="secChartTabs">
+                  <button class="seg-tab active" data-mode="grid">Réseau/EPEX</button>
+                  <button class="seg-tab" data-mode="power">REP/Rampes</button>
+                  <button class="seg-tab" data-mode="flow">Débit Q</button>
+                </div>
+              </div>
+              <div class="chart-canvas-wrap compact">
+                <canvas id="chartSecondary"></canvas>
+              </div>
+            </div>
+
+            <!-- COUNTERFACTUAL SANDBOX (LIVE PHYSICS.PY PREVIEW) -->
+            <div class="sandbox-box">
+              <div class="sandbox-row">
+                <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--violet);">SIMULATEUR CONTREFACTUEL (SANDBOX)</span>
+                <label style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);display:inline-flex;align-items:center;gap:4px;cursor:pointer;">
+                  <input type="checkbox" id="chkCustomOverlay" style="accent-color:var(--violet);" /> Afficher courbe
+                </label>
+              </div>
+              <div class="sandbox-row">
+                <span style="font-size:11px;color:var(--text-1);">Consigne cible : <b id="sliderPowerVal" style="color:var(--violet);font-family:var(--font-mono);">72%</b></span>
+                <div class="seg-tabs" id="horizonTabs">
+                  <button class="seg-tab" data-h="0">H+0</button>
+                  <button class="seg-tab" data-h="6">H+6</button>
+                  <button class="seg-tab active" data-h="14">H+14 (J-1)</button>
+                  <button class="seg-tab" data-h="24">H+24</button>
+                </div>
+              </div>
+              <input type="range" id="sliderPower" class="sandbox-slider" min="0" max="100" step="2" value="72" />
+              <div class="sandbox-preview" id="sandboxPreview">
+                <span>Day-Ahead J-1 (0 € pénalité)</span>
+                <b id="sandboxRiskOut">T_aval q90 : 27.6 °C · Risque 18%</b>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn xs" id="btnApplyManual" style="flex:1;border-color:rgba(167,139,250,0.6);color:#ddd6fe;">
+                  Appliquer cet ordre manuel (HITL)
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- CENTER TRANSPARENT 3D STAGE -->
+      <div class="center-stage">
+        <div class="stage-top-strip">
+          <!-- NATIONAL GRID PILL -->
+          <div class="national-pill">
+            <div class="np-item"><span class="np-lbl">DEMANDE FR</span><span class="np-val" id="npDemand" style="color:var(--cyan);">54.8 GW</span></div>
+            <div class="np-item"><span class="np-lbl">EPEX SPOT</span><span class="np-val" id="npEpex" style="color:var(--mistral-hi);">412 €/MWh</span></div>
+            <div class="np-item"><span class="np-lbl">REMIT INDISPO</span><span class="np-val" id="npRemit" style="color:var(--amber);">28.4 GW</span></div>
+            <div class="np-item"><span class="np-lbl">MOTEUR</span><span class="np-val" id="npEngine" style="color:var(--teal);">physics.py</span></div>
+          </div>
+
+          <!-- DYNAMIC LANDMARK / ALERT BANNER -->
+          <div class="event-alert-pill" id="eventAlertPill">
+            <span id="eventAlertText"></span>
+          </div>
+
+          <!-- QUICK LANDMARK JUMP PILLS -->
+          <div id="landmarkPills" style="display:flex;gap:4px;flex-wrap:wrap;justify-content:center;"></div>
+        </div>
+
+        <!-- BOTTOM 3D CAMERA & LAYER CONTROLS -->
+        <div class="stage-bottom-bar">
+          <button class="btn xs active" data-cam="overview">Vue Aérienne</button>
+          <button class="btn xs" data-cam="towers">Tours / Dômes</button>
+          <button class="btn xs" data-cam="outfall">Rejet Aval</button>
+          <button class="btn xs" data-cam="river">Axe Fleuve</button>
+          <span class="stage-divider"></span>
+          <button class="btn xs active" id="togThermal" title="Plume thermique aval">Plume</button>
+          <button class="btn xs active" id="togSteam" title="Panaches de vapeur">Vapeur</button>
+          <button class="btn xs active" id="togBeacons" title="Balises télémétrie 3D">Balises</button>
+        </div>
+      </div>
+
+      <!-- RIGHT DOCK: MULTI-AGENT REASONING, HISTORY, LANGFUSE, BACKTEST -->
+      <aside class="dock dock-right">
+        <section class="panel" style="flex:1;">
+          <div class="main-tabs" id="rightMainTabs">
+            <button class="main-tab active" data-tab="decision">
+              Décision <span class="tab-badge" id="badgeMode">ACTIF</span>
+            </button>
+            <button class="main-tab" data-tab="history">
+              Historique <span class="tab-badge" id="badgeHistCount">3</span>
+            </button>
+            <button class="main-tab" data-tab="langfuse">
+              Langfuse
+            </button>
+            <button class="main-tab" data-tab="backtest">
+              Backtest
+            </button>
+          </div>
+
+          <div class="panel-body">
+            <!-- TAB 1: LIVE MULTI-AGENT PIPELINE & HITL -->
+            <div class="tab-pane active" id="pane-decision">
+              <!-- CLICKABLE 3-STAGE AGENT HANDOFF FLOW -->
+              <div class="pipeline-strip" id="pipelineStrip">
+                <button class="pipe-node selected" data-stage="plant">
+                  <div class="pn-role">1 · Sites (×3)</div>
+                  <div class="pn-name">Agents CNPE</div>
+                  <div class="pn-meta" id="pnPlantMeta">PlantReport</div>
+                </button>
+                <div class="pipe-arrow">→</div>
+                <button class="pipe-node" data-stage="coordinator">
+                  <div class="pn-role">2 · Large 4</div>
+                  <div class="pn-name">Coordinateur</div>
+                  <div class="pn-meta" id="pnCoordMeta">Arbitrage FR</div>
+                </button>
+                <div class="pipe-arrow">→</div>
+                <button class="pipe-node" data-stage="critic">
+                  <div class="pn-role">3 · Large 4</div>
+                  <div class="pn-name">Critic Safety</div>
+                  <div class="pn-meta" id="pnCriticMeta">Verrou HITL</div>
+                </button>
+              </div>
+
+              <!-- PRESCRIPTION SUMMARY CARD -->
+              <div class="prescription-card">
+                <div class="presc-top">
+                  <span style="font-family:var(--font-mono);font-size:10px;color:var(--mistral-hi);font-weight:700;" id="prescActionTitle">
+                    PRESCRIPTION COORDINATEUR NATIONAL
+                  </span>
+                  <span class="mode-badge CRITICAL" id="prescModeBadge">CRITICAL</span>
+                </div>
+                <div class="presc-text" id="prescSummaryText">
+                  Analyse en cours...
+                </div>
+              </div>
+
+              <!-- QUANTILE & MARKET TRADEOFF MATRIX (q90 vs q50 vs Intraday) -->
+              <div>
+                <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);margin-bottom:5px;text-transform:uppercase;">
+                  Arbitrage q90 vs q50 & Marché (calculé par heatwave/physics.py)
+                </div>
+                <div class="tradeoff-grid" id="tradeoffGrid"></div>
+              </div>
+
+              <!-- CRITIC / SAFETY GATEKEEPER VERIFICATION -->
+              <div class="critic-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--amber);">CRITIC / SAFETY GATEKEEPER</span>
+                  <span style="font-family:var(--font-mono);font-size:9.5px;color:var(--green);" id="criticStatusLbl">✓ Prêt pour HITL</span>
+                </div>
+                <div class="check-chips" id="criticChips"></div>
+                <div id="criticWarnings" style="display:flex;flex-direction:column;gap:4px;"></div>
+              </div>
+
+              <!-- HUMAN-IN-THE-LOOP SANDBOX APPROVAL -->
+              <div class="hitl-box">
+                <div style="display:flex;justify-content:space-between;align-items:center;">
+                  <span style="font-family:var(--font-mono);font-size:10px;font-weight:700;color:var(--cyan);">VALIDATION OPÉRATEUR (HITL SANDBOX)</span>
+                  <span style="font-family:var(--font-mono);font-size:9px;color:var(--text-2);">Aucun ordre sans signature</span>
+                </div>
+                <input type="text" id="hitlNoteInput" class="hitl-input" placeholder="Note opérateur optionnelle (ex : Validé avant clôture EPEX 12h)..." />
+                <div class="hitl-actions">
+                  <button class="btn success" id="btnApproveQ90">✓ Approuver Plan q90</button>
+                  <button class="btn" id="btnApproveQ50">⚡ Choisir q50</button>
+                  <button class="btn warn" id="btnPrepDerog">📋 Dérogation ASN</button>
+                  <button class="btn danger" id="btnRejectPlan">✕ Rejeter / Maintenir</button>
+                </div>
+              </div>
+
+              <!-- INSPECTABLE JSON HANDOFF CONTRACT -->
+              <div class="inspector-card">
+                <div class="inspector-head">
+                  <span id="inspectorTitle">Contrat JSON · PlantReport (golfech)</span>
+                  <button class="btn xs" id="btnToggleJson">Masquer JSON</button>
+                </div>
+                <pre class="json-pre" id="inspectorJson"></pre>
+              </div>
+            </div>
+
+            <!-- TAB 2: AUDITABLE DECISION HISTORY -->
+            <div class="tab-pane" id="pane-history">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-family:var(--font-mono);font-size:10px;color:var(--text-1);font-weight:700;">JOURNAL D'AUDIT MULTI-AGENTS (agent_decisions)</span>
+                <span style="font-family:var(--font-mono);font-size:9.5px;color:var(--teal);">Cliquer pour inspecter la chaîne</span>
+              </div>
+              <div class="filter-row" id="histFilters">
+                <button class="btn xs active" data-filter="all">Tous</button>
+                <button class="btn xs" data-filter="golfech">Golfech</button>
+                <button class="btn xs" data-filter="saint_laurent">Saint-Laurent</button>
+                <button class="btn xs" data-filter="tricastin">Tricastin</button>
+                <button class="btn xs" data-filter="APPROVED">Approuvées</button>
+              </div>
+              <div class="history-list" id="historyList"></div>
+            </div>
+
+            <!-- TAB 3: LANGFUSE TRACES & SCORED EVALS -->
+            <div class="tab-pane" id="pane-langfuse">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span style="font-family:var(--font-mono);font-size:10px;color:var(--mistral-hi);font-weight:700;">TRACE LANGFUSE ACTIVE</span>
+                <span style="font-family:var(--font-mono);font-size:9.5px;color:var(--cyan);" id="lfTraceId">lf_084_gol_8a9f</span>
+              </div>
+              <div class="eval-grid">
+                <div class="eval-card">
+                  <div class="kpi-lbl"><span>asn_physics_compliance</span><b id="evalPhysVal" style="color:var(--green);">0.98</b></div>
+                  <div style="font-size:10px;color:var(--text-2);margin-top:2px;">Déterministe (rampes, Xénon, ASN)</div>
+                  <div class="eval-bar"><div class="eval-fill" id="evalPhysBar" style="width:98%;"></div></div>
+                </div>
+                <div class="eval-card">
+                  <div class="kpi-lbl"><span>uncertainty_tradeoff</span><b id="evalUncVal" style="color:var(--teal);">0.95</b></div>
+                  <div style="font-size:10px;color:var(--text-2);margin-top:2px;">LLM-as-a-Judge (q90/q50, J-1, HITL)</div>
+                  <div class="eval-bar"><div class="eval-fill" id="evalUncBar" style="width:95%;"></div></div>
+                </div>
+              </div>
+              <div class="kpi-grid">
+                <div class="kpi-tile">
+                  <div class="kpi-lbl">Latence Cycle Complet</div>
+                  <div class="kpi-val" id="lfLatency" style="font-size:13.5px;">2 480 ms</div>
+                  <div class="kpi-sub">3 Plant Agents parallèles + Large 4</div>
+                </div>
+                <div class="kpi-tile">
+                  <div class="kpi-lbl">Coût Estimé / Décision</div>
+                  <div class="kpi-val" id="lfCost" style="font-size:13.5px;color:var(--green);">$0.0142</div>
+                  <div class="kpi-sub">Timestral local (0 $) + Mistral API</div>
+                </div>
+              </div>
+              <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);text-transform:uppercase;">
+                Cascade d'exécution des spans (Waterfall)
+              </div>
+              <div class="span-tree" id="lfSpanTree"></div>
+            </div>
+
+            <!-- TAB 4: HONEST BACKTEST & CLICKHOUSE SQL -->
+            <div class="tab-pane" id="pane-backtest">
+              <div style="font-family:var(--font-mono);font-size:10px;color:var(--cyan);font-weight:700;">
+                BACKTEST CAUSAL HONNÊTE : TIMESTRAL-28M vs BASELINE J-7
+              </div>
+              <div style="overflow-x:auto;background:rgba(8,13,22,0.7);border:1px solid var(--border);border-radius:var(--radius-sm);">
+                <table class="bt-table" id="backtestTable">
+                  <thead>
+                    <tr>
+                      <th>Série</th>
+                      <th>MAE</th>
+                      <th>J-7</th>
+                      <th>Gain</th>
+                      <th>Cov. 80%</th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+              <div class="miss-card" id="worstMissCard"></div>
+              <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);text-transform:uppercase;">
+                Requêtes ClickHouse Silver Views exécutées par les agents
+              </div>
+              <div id="sqlQueriesList" style="display:flex;flex-direction:column;gap:7px;"></div>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <!-- FLOATING TOOLTIP & TOAST -->
+  <div id="chart-tooltip"></div>
+  <div id="toast"></div>
+
+  <script src="js/data.js"></script>
+  <script src="js/scene3d.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
