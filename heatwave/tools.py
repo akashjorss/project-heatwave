@@ -40,6 +40,16 @@ from heatwave.registry import (
     get_registry_summary,
     resolve_temp_station,
 )
+from heatwave.rules import (
+    PARIS_TZ,
+    PLANT_KEY_TO_EDF_CENTRALE,
+    check_cce_eligibility,
+    deduplicate_remit_notices,
+    is_epex_day_ahead,
+    is_french_holiday,
+    resolve_plant_rules,
+    validate_site_commitment,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 _TIMESTRAL_CACHE: dict[str, Any] = {}
@@ -120,10 +130,8 @@ def list_monitored_plants() -> dict[str, Any]:
                 "units": sp.units,
                 "max_power_mw": sp.max_power_mw,
                 "min_unit_pct": sp.min_unit_pct,
-                # None when the plant's rules set no absolute downstream cap (heating limit only)
-                "max_downstream_temp_c": sp.max_downstream_temp_c if sp.downstream_cap_applies else None,
+                "max_downstream_temp_c": sp.max_downstream_temp_c,
                 "max_delta_t_c": sp.max_delta_t_c,
-                "temp_station_position": sp.temp_station_position,
                 "vigilance_flow_m3s": sp.vigilance_flow_m3s,
             }
     return summary
@@ -204,14 +212,20 @@ def get_plant_clickhouse_context(
         """
     )
 
-    # Causal REMIT notices (strictly issued_at <= as_of_utc!)
-    remit_rows, lat_r = _ch_query(
+    # Causal REMIT notices (strictly issued_at <= as_of_utc, deduplicated by identifiant/version)
+    remit_rows_raw, lat_r = _ch_query(
         f"""
         SELECT series_key AS notice_id,
+               JSONExtractString(payload, 'identifiant') AS remit_id,
+               JSONExtractInt(payload, 'numero_de_version') AS version_num,
+               JSONExtractString(payload, 'status') AS status,
                ifNull(formatDateTime(issued_at, '%Y-%m-%dT%H:%M:%SZ'), '') AS issued_at_utc,
                ifNull(formatDateTime(observed_at, '%Y-%m-%dT%H:%M:%SZ'), '') AS start_at_utc,
+               JSONExtractString(payload, 'date_de_fin') AS end_at_utc,
                JSONExtractString(payload, 'nom') AS unit_name,
                JSONExtractString(payload, 'cause') AS cause,
+               JSONExtractFloat(payload, 'puissance_maximale_mw') AS max_mw,
+               JSONExtractFloat(payload, 'puissance_disponible_mw') AS available_mw,
                round(JSONExtractFloat(payload, 'puissance_maximale_mw') - JSONExtractFloat(payload, 'puissance_disponible_mw')) AS lost_mw
         FROM source_records
         WHERE source IN ('edf_remit_history', 'edf_remit_live')
@@ -220,9 +234,10 @@ def get_plant_clickhouse_context(
           AND (issued_at IS NULL OR issued_at <= toDateTime64('{s1}', 3, 'UTC'))
           AND observed_at BETWEEN toDateTime64('{s0_flow}', 3, 'UTC') AND toDateTime64('{(t_end + timedelta(days=3)).strftime('%Y-%m-%d %H:%M:%S')}', 3, 'UTC')
         ORDER BY observed_at DESC
-        LIMIT 10
+        LIMIT 40
         """
     )
+    remit_rows = deduplicate_remit_notices(remit_rows_raw, as_of_utc)[:10]
 
     latest_temp = t_rows[-1] if t_rows else None
     latest_flow = q_rows[-1] if q_rows else None
@@ -435,6 +450,7 @@ def forecast_plant_and_grid_timestral(
         np.sin(2.0 * np.pi * hod / 24.0),
         np.cos(2.0 * np.pi * hod / 24.0),
         np.array([1.0 if dt.weekday() >= 5 else 0.0 for dt in grid_all], dtype=np.float32),
+        np.array([1.0 if is_french_holiday(dt.astimezone(PARIS_TZ).date()) else 0.0 for dt in grid_all], dtype=np.float32),
     ])
 
     if model_size not in _TIMESTRAL_CACHE:
@@ -566,6 +582,44 @@ def simulate_plant_physics(
     return out
 
 
+# ===== TOOL 6: DETERMINISTIC ASN / PWR / EPEX / CCE REGULATORY COMPLIANCE =====
+def evaluate_regulatory_compliance(
+    plant_key: str,
+    as_of_utc: str,
+    delivery_utc: str | None = None,
+    t_up_c: float | None = None,
+    flow_m3s: float | None = None,
+    target_mw: float | None = None,
+    available_site_mw: float | None = None,
+    breach_normal_q90: bool = False,
+    breach_cce_q50: bool = False,
+    offline_nuclear_gw: float = 0.0,
+    peak_epex_eur: float = 0.0,
+) -> dict[str, Any]:
+    """Deterministically resolve official ASN rules (all 18 CNPEs), PWR P_min bands, EPEX gate & CCE eligibility."""
+    resolved = resolve_plant_rules(plant_key, as_of_utc, t_up_c=t_up_c, flow_m3s=flow_m3s)
+    epex_da = is_epex_day_ahead(as_of_utc, delivery_utc) if delivery_utc else None
+    commitment = (
+        validate_site_commitment(plant_key, float(target_mw), available_site_mw=available_site_mw)
+        if target_mw is not None
+        else None
+    )
+    cce_ok, cce_reason = check_cce_eligibility(
+        has_cce_rule=(resolved.cce is not None),
+        breach_normal_q90=breach_normal_q90,
+        breach_cce_q50=breach_cce_q50,
+        offline_nuclear_gw=offline_nuclear_gw,
+        peak_epex_eur=peak_epex_eur,
+    )
+    return {
+        "rules": resolved.to_dict(),
+        "is_epex_day_ahead": epex_da,
+        "unit_commitment": commitment,
+        "cce_eligible": cce_ok,
+        "cce_reason": cce_reason,
+    }
+
+
 # ===== MISTRAL LARGE 4 NATIVE TOOL SCHEMAS =====
 MISTRAL_TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -644,6 +698,30 @@ MISTRAL_TOOL_SCHEMAS: list[dict[str, Any]] = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "evaluate_regulatory_compliance",
+            "description": "Resolve official ASN thermal discharge limits (all 18 French nuclear plants, NORMAL & CCE), validate PWR unit-commitment P_min/Xenon bands, check the 12:00 Paris J-1 EPEX Day-Ahead gate, and verify CCE derogation eligibility.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "plant_key": {"type": "string", "enum": sorted(PLANT_KEY_TO_EDF_CENTRALE.keys())},
+                    "as_of_utc": {"type": "string"},
+                    "delivery_utc": {"type": "string"},
+                    "t_up_c": {"type": "number"},
+                    "flow_m3s": {"type": "number"},
+                    "target_mw": {"type": "number"},
+                    "available_site_mw": {"type": "number"},
+                    "breach_normal_q90": {"type": "boolean", "default": False},
+                    "breach_cce_q50": {"type": "boolean", "default": False},
+                    "offline_nuclear_gw": {"type": "number", "default": 0.0},
+                    "peak_epex_eur": {"type": "number", "default": 0.0},
+                },
+                "required": ["plant_key", "as_of_utc"],
+            },
+        },
+    },
 ]
 
 _TOOL_DISPATCH = {
@@ -652,6 +730,7 @@ _TOOL_DISPATCH = {
     "get_national_grid_context": get_national_grid_context,
     "forecast_plant_and_grid_timestral": forecast_plant_and_grid_timestral,
     "simulate_plant_physics": simulate_plant_physics,
+    "evaluate_regulatory_compliance": evaluate_regulatory_compliance,
 }
 
 

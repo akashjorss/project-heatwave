@@ -110,23 +110,49 @@ WHERE source IN ('eco2mix-national-cons-def', 'eco2mix-national-tr', 'energy_cha
   AND observed_at IS NOT NULL
 GROUP BY hour_utc;
 
--- 7. Silver View: EDF Official Thermal Limits (for Critic Agent SQL lookup)
+-- 7. Silver View: EDF Official Thermal Limits (all 51 ASN/EDF rules with seasonal, upstream & metric columns)
 CREATE OR REPLACE VIEW v_edf_thermal_limits AS
 SELECT
     JSONExtractString(payload, 'centrale') AS plant_name,
+    JSONExtractString(payload, 'tranche') AS unit_scope,
     JSONExtractString(payload, 'fleuve_riviere') AS river_name,
     JSONExtractString(payload, 'periode_de_lannee') AS period,
+    JSONExtractString(payload, 'debut_de_periode') AS period_start,
+    JSONExtractString(payload, 'fin_de_periode') AS period_end,
     JSONExtractString(payload, 'conditions_particulieres') AS special_conditions,
+    JSONExtractString(payload, 't_amont_c_temperature_du_fleuve_mesuree_a_la_station_amont') AS upstream_temp_condition_c,
+    JSONExtractString(payload, 't_amont_moy_ou_max_temperature_moyenne_ou_maximum') AS upstream_temp_stat,
     JSONExtractString(payload, 'q_fleuve_m3s_debit_moyen_journalier_mesure_du_fleuve') AS flow_condition_m3s,
     JSONExtractString(payload, 't_aval_c_temperature_du_fleuve_mesuree_a_la_station_aval') AS max_t_down_rule,
-    JSONExtractString(payload, 'difference_de_temperature_autorisee_c_echauffement_journalier_du_fleuve_autorise') AS max_delta_t_rule
+    JSONExtractString(payload, 't_aval_moy_ou_max_temperature_moyenne_ou_maximum') AS max_t_down_stat,
+    JSONExtractString(payload, 't_rejet_c_temperature_du_rejet_mesuree_a_la_station_rejets') AS max_t_discharge_rule,
+    JSONExtractString(payload, 't_rejet_moy_ou_max_temperature_moyenne_ou_maximum') AS max_t_discharge_stat,
+    JSONExtractString(payload, 'difference_de_temperature_autorisee_c_echauffement_journalier_du_fleuve_autorise') AS max_delta_t_rule,
+    JSONExtractString(payload, 'difference_t_moy_ou_max_temperature_moyenne_ou_maximum') AS max_delta_t_stat
 FROM source_records FINAL
 WHERE source = 'edf_thermal_limits';
+
+-- 7b. Silver View: EDF Nuclear Fleet Unit Catalog (57 units: P_inst, P_min, secondary reserve)
+CREATE OR REPLACE VIEW v_edf_nuclear_fleet AS
+SELECT
+    JSONExtractString(payload, 'centrale') AS plant_name,
+    JSONExtractString(payload, 'tranche') AS unit_name,
+    JSONExtractString(payload, 'sous_filiere') AS reactor_type,
+    JSONExtractFloat(payload, 'puissance_installee') AS installed_mw,
+    JSONExtractFloat(payload, 'puissance_minimum_de_conception') AS min_design_mw,
+    JSONExtractFloat(payload, '_reserves_secondaires-par-tranche.reserve_secondaire_maximale') AS max_secondary_reserve_mw,
+    JSONExtractString(payload, '_geopoint') AS geopoint
+FROM source_records FINAL
+WHERE source = 'edf_nuclear_fleet';
 
 -- 8. Silver View: Causal EDF REMIT Nuclear Outage Notices (filter by issued_at <= replay_time!)
 CREATE OR REPLACE VIEW v_edf_nuclear_notices AS
 SELECT
     series_key AS notice_id,
+    JSONExtractString(payload, 'identifiant') AS remit_id,
+    JSONExtractInt(payload, 'numero_de_version') AS version_num,
+    JSONExtractString(payload, 'status') AS status,
+    JSONExtractString(payload, 'type') AS notice_type,
     issued_at,
     observed_at AS start_at,
     parseDateTime64BestEffortOrNull(JSONExtractString(payload, 'date_de_fin'), 3, 'UTC') AS end_at,
@@ -138,6 +164,25 @@ SELECT
 FROM source_records FINAL
 WHERE source IN ('edf_remit_history', 'edf_remit_live')
   AND JSONExtractString(payload, 'filiere') = 'Nucléaire';
+
+-- 8b. Latest-version Active EDF REMIT notices (for causal replay, filter issued_at <= as_of_utc BEFORE argMax)
+CREATE OR REPLACE VIEW v_edf_nuclear_notices_active AS
+SELECT
+    remit_id,
+    max(version_num) AS latest_version,
+    argMax(status, (version_num, issued_at)) AS status,
+    argMax(notice_type, (version_num, issued_at)) AS notice_type,
+    argMax(issued_at, (version_num, issued_at)) AS issued_at,
+    argMax(start_at, (version_num, issued_at)) AS start_at,
+    argMax(end_at, (version_num, issued_at)) AS end_at,
+    argMax(unit_name, (version_num, issued_at)) AS unit_name,
+    argMax(cause, (version_num, issued_at)) AS cause,
+    argMax(max_mw, (version_num, issued_at)) AS max_mw,
+    argMax(available_mw, (version_num, issued_at)) AS available_mw,
+    argMax(details, (version_num, issued_at)) AS details
+FROM v_edf_nuclear_notices
+GROUP BY remit_id
+HAVING status = 'Active';
 
 -- 9. SQL Backtest Metrics View (MAE, RMSE, [q10, q90] empirical coverage per plant/target/model)
 CREATE OR REPLACE VIEW v_backtest_summary AS

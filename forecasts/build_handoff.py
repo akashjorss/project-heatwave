@@ -143,7 +143,7 @@ def forecast_steps() -> dict:
     meta = {
         "shape": "Each cycle's forecast_steps list matches the steps returned by heatwave.tools.forecast_plant_and_grid_timestral and accepted by simulate_plant_physics (step k is the hour as_of_utc + k).",
         "model": "Timestral-209M", "plant_key": "saint_laurent",
-        "notes": ["Station 04051850 is about 7 km downstream of the plant; heatwave/physics.py treats temp_* as upstream temperature.",
+        "notes": ["Station 04051850 is about 7 km downstream of the plant, so temp_* already includes the plant's heating.",
                   "price_is_published = true marks hours whose day-ahead price was already published at as_of_utc (the three quantiles are then equal).",
                   "The price forecast misses heatwave spikes; demand beyond step 24 reuses the day-1 temperature forecast."],
         "causality": "Target values strictly before as_of_utc; weather only from runs issued at least 6 hours before it; outage notices only if published before it.",
@@ -153,6 +153,12 @@ def forecast_steps() -> dict:
 
 
 if __name__ == "__main__":
-    for name, obj in (("dashboard_forecasts_v2.json", dashboard()), ("forecast_steps_saint_laurent.json", forecast_steps())):
+    builders = [("forecast_steps_saint_laurent.json", forecast_steps)]
+    if (ROOT / "twin/data/forecasts.json").exists():
+        builders.append(("dashboard_forecasts_v2.json", dashboard))
+    else:
+        print("twin/data/forecasts.json not found: dashboard_forecasts_v2.json left as it is")
+    for name, build in builders:
+        obj = build()
         (HERE / name).write_text(json.dumps(obj, ensure_ascii=False, allow_nan=False), encoding="utf-8")
         print(name, len(obj["cycles"]), "cycles")

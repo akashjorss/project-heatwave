@@ -34,8 +34,8 @@ and the inputs used): `river_temp_c.json`, `flow_m3s.json`, `demand_mw.json`,
   313 actual. Do not use it as a reliable cost on heatwave days.
 - Demand ties RTE's own day-ahead forecast; it does not beat it. Hours 25 to 48 reuse the
   day-1 temperature forecast.
-- River: station 04051850 is about 7 km downstream of the plant, and `heatwave/physics.py`
-  marks it as downstream.
+- River: station 04051850 is about 7 km downstream of the plant, so its readings already
+  include the plant's heating.
 - River day-1 band is slightly narrow (covers 75%).
 - Flow is daily; the handoff files repeat each daily value over its 24 hours.
 - In `forecast_steps_saint_laurent.json`, `price_is_published = true` marks hours whose price

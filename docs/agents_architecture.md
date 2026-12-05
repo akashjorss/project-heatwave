@@ -2,10 +2,11 @@
 
 This document defines the multi-agent design for **Project Heatwave**, mirroring real French nuclear fleet operations (**CNPE site compliance ↔ EDF DOAAT / RTE national dispatch**) and mapping directly to the hackathon judging criteria (*Forecast & prescription*, *Multi-agent design*, *Langfuse observability & evals*, *ClickHouse at scale*, and *Human-in-the-loop safety*).
 
-> **Core design rule:** LLM agents **never** invent time-series forecasts or thermodynamic calculations. They orchestrate three deterministic/specialized backends:
-> 1. **ClickHouse** — causal history, official EDF thermal limits, and published REMIT maintenance/outage notices (`scripts/schema.sql`).
-> 2. **Timestral** — probabilistic forecasts (`q10 / q50 / q90`) for uncontrolled series (`heatwave/forecaster.py`).
-> 3. **Physics Engine** — deterministic upstream-to-downstream river heating, reactor ramps/inertia, and Day-Ahead vs. Intraday cost evaluation (`heatwave/physics.py`).
+> **Core design rule:** LLM agents **never** invent time-series forecasts, regulatory thresholds, or thermodynamic calculations. They orchestrate four deterministic/specialized backends (see [docs/regulatory_rules_and_decisions.md](regulatory_rules_and_decisions.md) for the full 6-family rule catalog and ADRs D1–D3):
+> 1. **ClickHouse** — causal history, official EDF thermal limits, and deduplicated REMIT maintenance/outage notices (`scripts/schema.sql`).
+> 2. **Timestral** — probabilistic forecasts (`q10 / q50 / q90`) for uncontrolled series (`heatwave/forecaster.py`, `heatwave/tools.py`).
+> 3. **Deterministic Rule Engine** — all 51 official ASN/EDF thermal rules, 57-unit `P_min`/Xenon commitment bands, `12:00 Europe/Paris` EPEX gate, CCE eligibility, and hard post-LLM Critic gate (`heatwave/rules.py`).
+> 4. **Physics Engine** — deterministic upstream-to-downstream 24h daily-mean & hourly river heating, reactor ramps/inertia, and flat Day-Ahead vs. Solar-Trough vs. Intraday cost evaluation (`heatwave/physics.py`).
 
 ---
 

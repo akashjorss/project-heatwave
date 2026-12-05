@@ -127,13 +127,10 @@ GROUP BY t ORDER BY t
 ## 6. Notes on the code in this repo
 
 - `heatwave/physics.py`, Saint-Laurent: the heating factor is calibrated on EDF's reported 2025
-  peak heating (`thermal_coeff_k = 0.00863`, that is 15.8 / 1830), the absolute downstream cap
-  is switched off because EDF's rules for this plant only limit the heating
-  (`downstream_cap_applies = False`), and the temperature station is marked downstream
-  (`temp_station_position = "downstream"`). With the Timestral forecasts in `forecasts/`, the
-  plant stays within its 1 C heating limit on all 45 days from 10 June to 24 July 2026 (at
-  most 0.63 C), which matches the absence of any environmental outage notice. Golfech and
-  Tricastin are unchanged.
+  peak heating (`thermal_coeff_k = 0.00863`, that is 15.8 / 1830). With the Timestral forecasts
+  in `forecasts/`, the plant stays within its 1 C heating limit on all 45 days from 10 June to
+  24 July 2026 (at most 0.63 C), which matches the absence of any environmental outage notice.
+  With the earlier value of 0.035 the engine reported a breach on 44 of those 45 days.
 - `scripts/schema.sql` is not applied yet in ClickHouse. When applying it, read numbers with
   `JSONExtract(..., 'Nullable(Float64)')`: with `JSONExtractFloat`, `v_grid_hourly` averages
   the empty :15 and :45 rows of the consolidated demand as zeros (30,008 MW instead of
