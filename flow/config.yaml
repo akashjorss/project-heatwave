@@ -1,0 +1,49 @@
+# Project Heatwave flow: every project choice lives here. None of these values is regulatory
+# unless its source says so.
+
+replay_start_utc: "2026-06-14T00:00:00Z"   # t_idx = hours since this instant (same as the dashboard)
+forecasts_json: "twin/data/forecasts.json"  # Timestral forecasts the dashboard charts show
+
+mistral:
+  model: "mistral-large-4"
+  reasoning_effort: "low"
+  max_tokens: 5000
+  call_budget: 2000
+
+tension:
+  # Chosen on this replay window (June to July 2026); not validated on other periods.
+  high_price_eur_mwh: 180        # published day-ahead peak price for the day
+  elevated_price_eur_mwh: 160
+  high_demand_q90_mw: 60000      # Timestral q90 demand peak over the next 72 h
+  elevated_demand_q90_mw: 58000
+  rule_text: >-
+    Project rule, not regulatory, chosen on this replay window. HIGH if the published day-ahead peak
+    price is at least 180 EUR/MWh or the forecast q90 demand peak is at least 60000 MW; ELEVATED if at
+    least 160 EUR/MWh or 58000 MW; otherwise LOW.
+
+derogation:
+  allowed_when_tension: ["ELEVATED", "HIGH"]   # the orchestrator may not request one when tension is LOW
+  max_requests_per_cycle: 3
+
+plants:
+  saint_laurent:
+    name: "CNPE Saint-Laurent B"
+    river: "Loire"
+    units: ["ST LAURENT 1", "ST LAURENT 2"]
+    installed_mw: 1830
+    regulation:
+      max_daily_mean_heating_c: 1.0
+      source: "EDF open data (edf_thermal_limits): daily mean river heating at most 1.0 degC. No downstream temperature cap in the dataset."
+    heat_balance:
+      k: 15.8
+      formula: "heating_degC = k * (available MW / 1830) / flow_m3s"
+      status: "simulated, calibrated on EDF's reported 2025 peak heating (0.574 degC); not verified"
+    temperature_station: {id: "04051850", position: "about 7 km downstream"}
+    flow_station: {id: "K435001010", position: "Orleans, about 31 km upstream"}
+stress_test:
+  # Labelled what-if for the focus plant, not a forecast.
+  flow_factor: 0.4          # Loire flow scaled to 40 percent of the forecast
+  relaxed_limit_c: 1.5      # illustrative derogated heating limit
+
+  # Every other plant: regulation text is read from EDF open data at run time; no river forecast is
+  # available for 2026, so its agent works from published REMIT notices only.

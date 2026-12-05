@@ -1,0 +1,405 @@
+{
+ "belleville": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "< 1,5",
+   "when_flow_m3s": "< 100",
+   "when_upstream_temp_c": "< 15"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "≤ 1"
+  }
+ ],
+ "blayais": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Gironde",
+   "downstream_temp_c": "≤ 31",
+   "heating_c": "≤ 11",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  },
+  {
+   "period": "Délimitée",
+   "from": "16 novembre",
+   "to": "15 avril",
+   "water_body": "Gironde",
+   "downstream_temp_c": "≤ 30",
+   "heating_c": "≤ 11"
+  },
+  {
+   "period": "Délimitée",
+   "from": "16 avril",
+   "to": "15 novembre",
+   "water_body": "Gironde",
+   "downstream_temp_c": "≤ 30",
+   "heating_c": "≤ 11"
+  }
+ ],
+ "bugey": [
+  {
+   "period": "Délimitée",
+   "from": "1er mai",
+   "to": "15 septembre",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 26",
+   "heating_c": "≤ 5"
+  },
+  {
+   "period": "Délimitée",
+   "from": "16 septembre",
+   "to": "30 avril",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 24",
+   "heating_c": "≤ 7"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 27",
+   "heating_c": "≤ 1",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  }
+ ],
+ "cattenom": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Moselle",
+   "heating_c": "0",
+   "when_upstream_temp_c": "28 < T amont ≤ 30"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Moselle",
+   "heating_c": "aucun rejet autorisé",
+   "when_upstream_temp_c": "> 30"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Moselle",
+   "heating_c": "0",
+   "when_upstream_temp_c": "> 30",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Moselle",
+   "heating_c": "≤ 1,5",
+   "when_upstream_temp_c": "≤ 28"
+  }
+ ],
+ "chinon": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "< 1,5",
+   "when_flow_m3s": "< 100",
+   "when_upstream_temp_c": "< 15"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "≤ 1"
+  }
+ ],
+ "chooz": [
+  {
+   "period": "Délimitée",
+   "from": "1er mai",
+   "to": "30 septembre",
+   "water_body": "Meuse",
+   "downstream_temp_c": "≤ 30",
+   "heating_c": "≤ 2",
+   "when_upstream_temp_c": "> 26"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Meuse",
+   "downstream_temp_c": "≤ 28",
+   "heating_c": "≤ 3"
+  }
+ ],
+ "civaux": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Vienne",
+   "downstream_temp_c": "≤ 28",
+   "heating_c": "≤ 1",
+   "when_upstream_temp_c": "≥ 25",
+   "special_conditions": "État de l’aéroréfrigérant de purge = Indisponibilité fortuite"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Vienne",
+   "downstream_temp_c": "≤ 25",
+   "heating_c": "≤ 2",
+   "when_upstream_temp_c": "< 25",
+   "special_conditions": "État de l’aéroréfrigérant de purge = Indifférent"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Vienne",
+   "downstream_temp_c": "T aval ≤ T amont",
+   "heating_c": "≤ 0",
+   "when_upstream_temp_c": "≥ 25",
+   "special_conditions": "État de l’aéroréfrigérant de purge = Disponible"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er novembre",
+   "to": "30 avril",
+   "water_body": "Vienne",
+   "downstream_temp_c": "≤ 25",
+   "heating_c": "2 < Delta T ≤ 3",
+   "when_upstream_temp_c": "< 25",
+   "special_conditions": "État de l’aéroréfrigérant de purge = Étiage hivernal sévère"
+  }
+ ],
+ "cruas": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 29",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 28",
+   "heating_c": "≤ 1"
+  }
+ ],
+ "dampierre": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "≤ 1"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "< 1,5",
+   "when_flow_m3s": "< 100",
+   "when_upstream_temp_c": "< 15"
+  }
+ ],
+ "flamanville": [
+  {
+   "period": "Délimitée",
+   "from": "1er juin",
+   "to": "31 octobre",
+   "water_body": "Eau de mer / Bassins de rejets",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 14"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Eau de mer / Bassins de rejets",
+   "downstream_temp_c": "< 30",
+   "heating_c": "14 < Delta T ≤ 21",
+   "special_conditions": "Situations particulières d’exploitation"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er juin",
+   "to": "31 octobre",
+   "water_body": "Eau de mer / Bassins de rejets",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 15"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Eau de mer / Bassins de rejets",
+   "downstream_temp_c": "< 30",
+   "heating_c": "15 < Delta T ≤ 21",
+   "special_conditions": "Situations particulières d’exploitation"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er novembre",
+   "to": "31 mai",
+   "water_body": "Eau de mer / Bassins de rejets",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 14"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er novembre",
+   "to": "31 mai",
+   "water_body": "Eau de mer / Bassins de rejets",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 15"
+  }
+ ],
+ "golfech": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Garonne",
+   "downstream_temp_c": "≤ 30",
+   "heating_c": "≤ 1,25",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er juin",
+   "to": "30 septembre",
+   "water_body": "Garonne",
+   "downstream_temp_c": "< 28",
+   "heating_c": "< 1,25"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er octobre",
+   "to": "31 mai",
+   "water_body": "Garonne",
+   "downstream_temp_c": "< 28",
+   "heating_c": "< 2"
+  }
+ ],
+ "gravelines": [
+  {
+   "period": "Délimitée",
+   "from": "1er juin",
+   "to": "31 octobre",
+   "water_body": "Eau de mer / Canal de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 12"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er novembre",
+   "to": "31 mai",
+   "water_body": "Eau de mer / Canal de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 12"
+  }
+ ],
+ "nogent": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Seine",
+   "downstream_temp_c": "< 30",
+   "heating_c": "< 1,5",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Seine",
+   "downstream_temp_c": "< 28",
+   "heating_c": "< 3"
+  }
+ ],
+ "paluel": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Eau de mer / Galeries de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 21",
+   "special_conditions": "Situations exceptionnelles"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er novembre",
+   "to": "31 mai",
+   "water_body": "Eau de mer / Galeries de rejet",
+   "downstream_temp_c": "≤ 30",
+   "heating_c": "≤ 15"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er juin",
+   "to": "31 octobre",
+   "water_body": "Eau de mer / Galeries de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 15"
+  }
+ ],
+ "penly": [
+  {
+   "period": "Délimitée",
+   "from": "1er novembre",
+   "to": "31 mai",
+   "water_body": "Eau de mer / Galeries de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 15"
+  },
+  {
+   "period": "Délimitée",
+   "from": "1er juin",
+   "to": "31 octobre",
+   "water_body": "Eau de mer / Galeries de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 15"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Eau de mer / Galeries de rejet",
+   "downstream_temp_c": "< 30",
+   "heating_c": "≤ 21",
+   "special_conditions": "Situations exceptionnelles"
+  }
+ ],
+ "st_alban": [
+  {
+   "period": "Délimitée",
+   "from": "1er octobre",
+   "to": "15 mai",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 26",
+   "heating_c": "≤ 4"
+  },
+  {
+   "period": "Délimitée",
+   "from": "16 mai",
+   "to": "30 septembre",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 28",
+   "heating_c": "≤ 3"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Rhône",
+   "downstream_temp_c": "≤ 29",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  }
+ ],
+ "saint_laurent": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "< 1,5",
+   "when_flow_m3s": "< 100",
+   "when_upstream_temp_c": "< 15"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Loire",
+   "heating_c": "≤ 1"
+  }
+ ],
+ "tricastin": [
+  {
+   "period": "Toute l'année",
+   "water_body": "Canal de Donzère Mondragon",
+   "downstream_temp_c": "≤ 28",
+   "heating_c": "≤ 6",
+   "when_flow_m3s": "< 480"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Canal de Donzère Mondragon",
+   "downstream_temp_c": "≤ 29",
+   "heating_c": "≤ 3",
+   "special_conditions": "Conditions climatiques exceptionnelles"
+  },
+  {
+   "period": "Toute l'année",
+   "water_body": "Canal de Donzère Mondragon",
+   "downstream_temp_c": "≤ 28",
+   "heating_c": "≤ 4",
+   "when_flow_m3s": ">= 480"
+  }
+ ]
+}
