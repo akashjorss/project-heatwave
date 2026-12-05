@@ -120,8 +120,10 @@ def list_monitored_plants() -> dict[str, Any]:
                 "units": sp.units,
                 "max_power_mw": sp.max_power_mw,
                 "min_unit_pct": sp.min_unit_pct,
-                "max_downstream_temp_c": sp.max_downstream_temp_c,
+                # None when the plant's rules set no absolute downstream cap (heating limit only)
+                "max_downstream_temp_c": sp.max_downstream_temp_c if sp.downstream_cap_applies else None,
                 "max_delta_t_c": sp.max_delta_t_c,
+                "temp_station_position": sp.temp_station_position,
                 "vigilance_flow_m3s": sp.vigilance_flow_m3s,
             }
     return summary

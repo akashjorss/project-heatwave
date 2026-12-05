@@ -45,6 +45,12 @@ class PlantSpec:
     exceptional_max_downstream_c: float | None = None
     low_flow_delta_t_threshold_m3s: float | None = None
     low_flow_max_delta_t_c: float | None = None
+    # False when the plant's rules only limit the river heating (delta_T) and set no
+    # absolute downstream temperature; max_downstream_temp_c is then not enforced.
+    downstream_cap_applies: bool = True
+    # "upstream": the temperature series is T_up and delta_T is added to get T_down.
+    # "downstream": the station sits below the outfall, so the series already is T_down.
+    temp_station_position: str = "upstream"
 
     @property
     def min_site_continuous_pct(self) -> float:
@@ -90,16 +96,26 @@ PLANTS: dict[str, PlantSpec] = {
         units=2,
         max_power_mw=1830.0,  # 2 x 915 MW (CP2)
         min_unit_pct=20.0,
+        # EDF open data (edf_thermal_limits) lists no downstream temperature cap for
+        # Saint-Laurent, only the heating limit below; the value is kept for callers that
+        # expect a number and is switched off by downstream_cap_applies=False.
         max_downstream_temp_c=28.0,
         max_delta_t_c=1.0,
         vigilance_flow_m3s=80.0,
-        thermal_coeff_k=0.035,
-        min_flow_clamp_m3s=30.0,
+        # 15.8 / 1830: both units at full output heat the Loire by 15.8 / Q degC. Calibrated on
+        # the peak heating EDF reported for 2025 (0.574 degC, at 27.5 m3/s at Orleans), the same
+        # calibration as twin/data/model.json. The earlier 0.035 gave about 2 degC at 34 m3/s,
+        # above the 1 degC limit on 111 of 122 days of June to September 2026, a summer in which
+        # EDF published no environmental outage notice for this plant.
+        thermal_coeff_k=0.00863,
+        min_flow_clamp_m3s=15.0,  # Orleans fell to 22 m3/s in summer 2026
         temp_station_id="04051850",
         flow_station_id="K435001010",
         lat=47.720,
         lon=1.577,
         exceptional_max_downstream_c=29.0,
+        downstream_cap_applies=False,
+        temp_station_position="downstream",  # Muides-sur-Loire is about 7 km below the plant
     ),
     "tricastin": PlantSpec(
         key="tricastin",
@@ -343,17 +359,21 @@ def evaluate_scheduled_plan(
             shortfall_mw = (max(0.0, min(committed_pct, cap) - p_elec) / 100.0) * plant.max_power_mw
             intraday_pen_eur += shortfall_mw * f.price_q50 * plant.intraday_imbalance_factor
 
+        # A downstream station already measures the heated river, so delta_T is not added again.
+        station_downstream = plant.temp_station_position == "downstream"
+
         # Median downstream temperature (T_up_q50 + delta_T at Q_q50)
         dt_q50 = compute_delta_t(p_therm, f.flow_q50, f.air_temp_c, plant)
-        t_down_q50 = f.temp_q50 + dt_q50
+        t_down_q50 = f.temp_q50 if station_downstream else f.temp_q50 + dt_q50
 
         # Conservative tail downstream temperature (T_up_q90 + delta_T at Q_q10)
         dt_q90 = compute_delta_t(p_therm, f.flow_q10, f.air_temp_c, plant)
-        t_down_q90 = f.temp_q90 + dt_q90
+        t_down_q90 = f.temp_q90 if station_downstream else f.temp_q90 + dt_q90
 
         dt_limit = plant.max_delta_t_for_flow(f.flow_q10)
-        breach_q50 = (t_down_q50 > plant.max_downstream_temp_c) or (dt_q50 > dt_limit)
-        breach_q90 = (t_down_q90 > plant.max_downstream_temp_c) or (dt_q90 > dt_limit)
+        cap_on = plant.downstream_cap_applies
+        breach_q50 = (cap_on and t_down_q50 > plant.max_downstream_temp_c) or (dt_q50 > dt_limit)
+        breach_q90 = (cap_on and t_down_q90 > plant.max_downstream_temp_c) or (dt_q90 > dt_limit)
 
         if t_down_q90 > max_t_down_q90:
             max_t_down_q90 = t_down_q90
@@ -364,7 +384,7 @@ def evaluate_scheduled_plan(
         # Calibrated Gaussian-tail breach probability estimate from (q50, q90)
         sigma_t = max(0.08, (t_down_q90 - t_down_q50) / 1.28155)
         z_temp = (plant.max_downstream_temp_c - t_down_q50) / sigma_t
-        p_temp = 0.5 * math.erfc(z_temp / math.sqrt(2.0))
+        p_temp = 0.5 * math.erfc(z_temp / math.sqrt(2.0)) if cap_on else 0.0
         sigma_dt = max(0.03, (dt_q90 - dt_q50) / 1.28155)
         z_dt = (dt_limit - dt_q50) / sigma_dt
         p_dt = 0.5 * math.erfc(z_dt / math.sqrt(2.0))

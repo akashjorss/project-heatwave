@@ -1,0 +1,94 @@
+{
+ "meta": {
+  "target": "river_temp_c_daily_mean",
+  "unit": "degC",
+  "series_key": "04051850",
+  "plant_key": "saint_laurent",
+  "model": "Timestral-209M",
+  "step": "1d (mean of 24 hourly forecast steps)",
+  "horizon_steps": 7,
+  "context_steps": 8192,
+  "quantiles": [
+   0.1,
+   0.5,
+   0.9
+  ],
+  "issue_hour_utc": 0,
+  "inputs": [
+   "ECMWF air temperature forecast as published (ClickHouse source open_meteo_archived, series_key edf_st_laurent_des_eaux_b, field temperature_2m)"
+  ],
+  "causality": "River readings strictly before the issue time; weather only from runs issued at least 6 hours before it. Leak-tested.",
+  "baseline": "persistence: mean of the last 24 hours before the issue time",
+  "note": "Minimal single-cycle result taken from the verified re-run. The full hourly pack for 10 June to 24 July follows in this folder.",
+  "generated_at": "2026-12-05T13:08:43Z"
+ },
+ "cycles": [
+  {
+   "origin_utc": "2026-06-22T00:00:00Z",
+   "target_days": [
+    "2026-06-22",
+    "2026-06-23",
+    "2026-06-24",
+    "2026-06-25",
+    "2026-06-26",
+    "2026-06-27",
+    "2026-06-28"
+   ],
+   "weather_run_used_utc": "2026-06-21T00:00:00Z",
+   "q10": [
+    29.18,
+    29.64,
+    29.63,
+    29.39,
+    28.34,
+    27.19,
+    26.29
+   ],
+   "q50": [
+    29.61,
+    30.55,
+    31.03,
+    31.34,
+    30.84,
+    30.31,
+    29.77
+   ],
+   "q90": [
+    30.03,
+    31.42,
+    32.29,
+    33.06,
+    32.79,
+    32.73,
+    32.55
+   ],
+   "actual": [
+    29.29,
+    29.66,
+    30.22,
+    30.37,
+    29.39,
+    28.58,
+    27.38
+   ],
+   "baseline": [
+    28.19,
+    28.19,
+    28.19,
+    28.19,
+    28.19,
+    28.19,
+    28.19
+   ],
+   "q50_without_weather": [
+    29.07,
+    29.12,
+    28.65,
+    27.93,
+    27.36,
+    27.07,
+    26.72
+   ]
+  }
+ ]
+}
