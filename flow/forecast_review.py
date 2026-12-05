@@ -245,6 +245,124 @@ REVIEW_TASK = (
     "the corrections you applied; empty list if none) and `confidence` (low, medium or high, with the evidence count in mind).")
 
 
+# ------------------------------------------------------------------ critique of the Loire flow forecast (Saint-Laurent plant agent)
+FLOW_TARGET, FLOW_UPSTREAM = "K435001010", ["K408001001", "K418001010"]
+FLOW_MIN_MOVE_PCT = 3.0   # an upstream move smaller than this over one day is treated as noise
+_UP = None
+
+
+def upstream_flows():
+    global _UP
+    if _UP is None:
+        import pickle
+        _UP = pickle.load(open(Path(__file__).resolve().parent / "data" / "upstream_flow.pkl", "rb"))
+    return _UP
+
+
+class FlowReview:
+    """State of one flow forecast check: Timestral sees only the target station and local rain; the agent can look upstream."""
+
+    def __init__(self, cycle, asof):
+        self.c, self.asof = cycle, asof
+        self.fl = cycle["saint_laurent"]["river_flow_m3s"]
+        self.before = {k: list(self.fl[k]) for k in ("q10", "q50", "q90")}
+        self.evidence, self.applied = None, None
+
+    def check(self):
+        df = upstream_flows()
+        y = (self.asof.normalize() - pd.Timedelta(days=1)).tz_localize(None)   # last full day; its daily value is assumed known, as for Timestral
+        days = [y - pd.Timedelta(days=2), y - pd.Timedelta(days=1), y]
+        def row(k):
+            v = [float(df[k].get(d)) for d in days]
+            return {"station": k, "daily_flow_m3s": {d.strftime("%Y-%m-%d"): SIT.r(x, 1) for d, x in zip(days, v)},
+                    "change_last_day_pct": SIT.r(100 * (v[2] / v[1] - 1), 1)}
+        tgt, ups = row(FLOW_TARGET), [row(k) for k in FLOW_UPSTREAM]
+        up = sum(u["change_last_day_pct"] for u in ups) / len(ups)
+        last = df[FLOW_TARGET].get(y)
+        implied = 100 * (self.fl["q50"][0] / float(last) - 1)
+        already = (up > 0) == (implied > 0) and abs(implied) >= abs(up)
+        supports = abs(up) >= FLOW_MIN_MOVE_PCT and not already
+        big = max((u["change_last_day_pct"] for u in ups), key=abs)
+        ev = {"forecast_station": dict(tgt, role="station the Timestral flow forecast is made for"),
+              "upstream_stations": ups,
+              "upstream_mean_change_last_day_pct": SIT.r(up, 1),
+              "timestral_forecast_first_day_m3s": SIT.r(self.fl["q50"][0], 1),
+              "change_the_forecast_implies_pct": SIT.r(implied, 1),
+              "supports_correction": bool(supports),
+              "supported_shift_pct": ({"from": 0.0, "to": SIT.r(big, 1), "central": SIT.r(up, 1)} if supports else None),
+              "why": ("upstream flow moved by at least 3 percent in one day and the forecast does not contain that move yet" if supports
+                      else ("the forecast already contains a move of this size in the same direction" if abs(up) >= FLOW_MIN_MOVE_PCT
+                            else "upstream flow is steady (less than 3 percent in one day): nothing to correct")),
+              "how_computed": ("daily mean flows from Hub'Eau; the last full day is assumed known at the cycle time, as for the Timestral "
+                               "forecast; Timestral sees only the forecast station and local rain, not the upstream stations")}
+        self.evidence = ev
+        return ev
+
+    def tool(self, name, args):
+        if name == "check_flow_forecast":
+            return self.check()
+        if name == "apply_flow_correction":
+            return self.apply(float(args["shift_pct"]), str(args.get("reason", "")))
+        raise ValueError(f"unknown tool {name}")
+
+    def apply(self, shift, reason):
+        ev = self.evidence
+        if not ev:
+            return {"applied": False, "error": "call check_flow_forecast first"}
+        if not ev["supports_correction"]:
+            return {"applied": False, "error": "the evidence does not support a correction: " + ev["why"]}
+        if self.applied:
+            return {"applied": False, "error": "the flow forecast is already corrected"}
+        lo, hi = sorted((0.0, ev["supported_shift_pct"]["to"]))
+        if not (lo - 0.05 <= shift <= hi + 0.05) or shift == 0:
+            return {"applied": False, "error": f"shift_pct {shift} is outside the supported range ({ev['supported_shift_pct']['from']} to {ev['supported_shift_pct']['to']})"}
+        b = [self.fl[k][0] for k in ("q10", "q50", "q90")]
+        for k in ("q10", "q50", "q90"):
+            self.fl[k] = [v * (1 + shift / 100) for v in self.fl[k]]
+        self.applied = {"applied": True, "shift_pct": shift, "reason": reason, "hours_corrected": len(self.fl["q50"]),
+                        "first_day_flow_q10_q50_q90_before_m3s": [SIT.r(v, 1) for v in b],
+                        "first_day_flow_q10_q50_q90_after_m3s": [SIT.r(v * (1 + shift / 100), 1) for v in b]}
+        return self.applied
+
+    def hindsight(self):
+        """After the fact: error of the median flow forecast against measured daily flow, before and after the correction."""
+        act = SIT.SERIES["flow"]
+        pairs = []
+        for i, t in enumerate(self.fl["t_idx"]):
+            a = act.get((SIT.START + pd.Timedelta(hours=t)).normalize())
+            if a is not None and not pd.isna(a):
+                pairs.append((self.before["q50"][i], self.fl["q50"][i], float(a)))
+        if not pairs:
+            return {}
+        return {"hours": len(pairs), "mae_before_m3s": SIT.r(sum(abs(p[0] - p[2]) for p in pairs) / len(pairs), 2),
+                "mae_after_m3s": SIT.r(sum(abs(p[1] - p[2]) for p in pairs) / len(pairs), 2),
+                "actual_mean_m3s": SIT.r(sum(p[2] for p in pairs) / len(pairs), 1)}
+
+
+FLOW_TOOLS = [
+    {"type": "function", "function": {
+        "name": "check_flow_forecast",
+        "description": ("Compare the Timestral river flow forecast with measured flow at the forecast station and at two stations upstream "
+                        "over the last three days. Says whether the evidence supports a correction and in which range."),
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "apply_flow_correction",
+        "description": "Shift the Timestral river flow forecast (q10, q50, q90) by a percentage inside the range check_flow_forecast supports.",
+        "parameters": {"type": "object", "properties": {
+            "shift_pct": {"type": "number", "description": "Percent change, for example 6.4 for 6.4 percent more flow, -4.7 for less."},
+            "reason": {"type": "string", "description": "One short sentence."}}, "required": ["shift_pct", "reason"]}}},
+]
+
+FLOW_TASK = (
+    "You are the plant agent of {name}. Before planning, check the Timestral river flow forecast in INPUT and criticise it. Timestral "
+    "forecasts the flow from the history of one station and local rain: it cannot see water arriving from further up the river. "
+    "Step 1: call check_flow_forecast to compare the forecast with the measured flow at the two upstream stations. Step 2: if "
+    "supports_correction is true, call apply_flow_correction with a shift inside supported_shift_pct (use `central` unless you have a "
+    "reason not to). If it is false, correct nothing. River flow matters because the plant's heating of the river is larger when "
+    "the flow is lower. Then write `flow_review` (2 sentences: what is wrong with the flow forecast and why, or that nothing is wrong), "
+    "`shift_pct` (the shift you applied, or 0) and `confidence` (low, medium or high).")
+
+
 # ------------------------------------------------------------------ one cycle from the Timestral forecast pack
 def cycle_from_pack(day, as_of_hour=6):
     """Build the flow's cycle for `day` (YYYY-MM-DD) from forecasts/forecast_steps_saint_laurent.json.

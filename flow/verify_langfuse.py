@@ -63,8 +63,9 @@ def main():
             problems.append("root spans != 1")
         if any(o.get("parentObservationId") and o["parentObservationId"] not in ids for o in d):
             problems.append("orphan spans")
-        if {o.get("sessionId") for o in d} != {session}:
-            problems.append("session id missing on some spans")
+        ok_sessions = {session} if kind == "cycle" else set(doc["meta"]["langfuse"].get("what_if_session_ids") or [session])
+        if len({o.get("sessionId") for o in d}) != 1 or not {o.get("sessionId") for o in d} <= ok_sessions:
+            problems.append("session id missing or unexpected on some spans")
         if any(not (g.get("usageDetails") or {}).get("input") or not g.get("model") for g in gens):
             problems.append("generation without usage or model")
         if any(not g.get("promptName") for g in gens):

@@ -390,7 +390,7 @@ JUDGE_TASK = (
 def register_prompts():
     """Store the task prompts in Langfuse prompt management so each generation links to a prompt version."""
     texts_ = {"plant_agent_counterfactual": PLANT_TASK_SIM, "plant_agent_notices": PLANT_TASK_NOTICE,
-              "orchestrator": ORCH_TASK, "orchestrator_review": FR.REVIEW_TASK, "judge": JUDGE_TASK}
+              "orchestrator": ORCH_TASK, "orchestrator_review": FR.REVIEW_TASK, "plant_agent_flow_review": FR.FLOW_TASK, "judge": JUDGE_TASK}
     for key, text in texts_.items():
         name = "heatwave-" + key.replace("_", "-")
         try:
@@ -418,7 +418,7 @@ def coverage(actual, t_idx, q10, q90, hours=24):
     return (round(hit / n, 3) if n else None), n
 
 
-def score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline, warnings, review=None):
+def score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline, warnings, review=None, flow_review=None):
     """Evaluation scores written on the cycle's Langfuse trace. Returns them for the output file."""
     d = rep["decision"]
     scores = {
@@ -442,6 +442,9 @@ def score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline,
             scores["demand_error_after_review_mw"] = (round(ma), "hindsight: same error after the orchestrator's correction")
             scores["forecast_review_gain_pct"] = (round(100 * (1 - ma / mb), 1) if mb else 0.0, "hindsight: error removed by the orchestrator's correction, percent")
     cov_r, n_r = coverage(SIT.SERIES["rt"], rt["t_idx"], rt["q10"], rt["q90"])
+    if flow_review and flow_review["correction"] and flow_review["hindsight"]:
+        scores["flow_error_before_review_m3s"] = (flow_review["hindsight"]["mae_before_m3s"], "hindsight: mean absolute error of the Timestral flow median before the plant agent's correction")
+        scores["flow_error_after_review_m3s"] = (flow_review["hindsight"]["mae_after_m3s"], "hindsight: same error after the plant agent's correction")
     if cov_d is not None:
         scores["demand_band_coverage_24h"] = (cov_d, f"hindsight: share of the next {n_d} hourly demand values inside the Timestral q10 to q90 band")
     if cov_r is not None:
@@ -782,6 +785,56 @@ def _cycle(c):
         group = lf.start_observation(name="3 · Plant agents report (one per plant, same agent)", as_type="span",
                                      input={"plants": ["saint_laurent"] + [k["plant_key"] for k in cands if k["plant_key"] != "saint_laurent"]})
         ctx = {"trace_id": group.trace_id, "parent_span_id": group.id}
+        flow_review = None
+        if c.get("_review"):
+            c = dict(c)
+            c["saint_laurent"] = dict(c["saint_laurent"])
+            c["saint_laurent"]["river_flow_m3s"] = {k: list(v) for k, v in c["saint_laurent"]["river_flow_m3s"].items()}
+            fv = FR.FlowReview(c, asof)
+            fin = {"as_of_utc": iso(asof), "forecast_model": FC["meta"]["model"], "plant": SL["name"],
+                   "river_flow_forecast_first_day_m3s": {k: r(fv.fl[k][0], 1) for k in ("q10", "q50", "q90")},
+                   "heating_rule": f"river heating is proportional to plant output divided by river flow; limit {limit} degC as a daily mean"}
+            with lf.start_as_current_observation(name="Plant agent · Saint-Laurent criticises the Timestral river flow forecast", as_type="agent",
+                                                 input=fin, trace_context=ctx) as ag:
+                def fcheck(obj, log):
+                    done = fv.applied["shift_pct"] if fv.applied else 0
+                    try:
+                        said = float(obj.get("shift_pct") or 0)
+                    except Exception:
+                        return "shift_pct must be a number"
+                    if abs(said - done) > 1e-6:
+                        return f"shift_pct must be the shift applied with apply_flow_correction: {done}"
+                    if not any(t["tool"] == "check_flow_forecast" for t in log):
+                        return "call check_flow_forecast before answering"
+                    if fv.evidence and fv.evidence["supports_correction"] and not fv.applied:
+                        return "the evidence supports a correction: call apply_flow_correction or the forecast stays wrong"
+                    return None
+
+                def fname(n, a_):
+                    return f"Tool · apply_flow_correction · {float(a_.get('shift_pct') or 0):+} %" if n == "apply_flow_correction" else f"Tool · {n}"
+
+                with attrs(["decision-cycle"]):
+                    fout, u, flog, problem = agent_call("plant_agent_flow_review", FR.FLOW_TASK.format(name=SL["name"]), fin,
+                                                        ["flow_review", "shift_pct", "confidence"], tools=FR.FLOW_TOOLS, tool_fn=fv.tool,
+                                                        check=fcheck, prompt_key="plant_agent_flow_review", label="plant agent as flow forecast critic",
+                                                        tool_namer=fname)
+                add(u, problem, "plant_agent.saint_laurent.flow_review")
+                hs = fv.hindsight()
+                if fv.applied:
+                    fverdict = (f"Timestral cannot see water arriving from upstream. The Saint-Laurent agent shifted the river flow forecast by "
+                                f"{fv.applied['shift_pct']:+} percent (upstream stations moved {fv.evidence['upstream_mean_change_last_day_pct']:+} percent "
+                                f"in one day)" + (f"; checked afterwards, the mean error went from {hs['mae_before_m3s']} to {hs['mae_after_m3s']} m3/s." if hs else "."))
+                else:
+                    fverdict = "The Saint-Laurent agent compared the river flow forecast with the upstream stations: " + (fv.evidence or {}).get("why", "no correction") + "."
+                flow_review = {"flow_review": fout["flow_review"], "confidence": fout["confidence"], "verdict": fverdict,
+                               "correction": fv.applied, "evidence": fv.evidence,
+                               "flow_before_review": dict({"t_idx": fv.fl["t_idx"]}, **fv.before), "hindsight": hs}
+                ag.update(output={"verdict": fverdict, "critique": fout["flow_review"], "correction": fv.applied, "known_afterwards": hs})
+                if fv.applied:
+                    ag.update(name=f"Plant agent · Saint-Laurent criticises the Timestral river flow forecast: CORRECTED {fv.applied['shift_pct']:+} %",
+                              level="WARNING", status_message=fverdict)
+                else:
+                    ag.update(name="Plant agent · Saint-Laurent criticises the Timestral river flow forecast: nothing to correct")
 
         def run_sl():
             with attrs(["decision-cycle"]):
@@ -962,12 +1015,15 @@ def _cycle(c):
                   "missed_signals_checked": ["french_public_holidays", "remit_notices_freshness", "sensor_gaps", "day_ahead_gate", "quantile_spread"],
                   "blocking_issues": problems, "deterministic_checks": checks, "source": "automatic checks by code (no language model)"}
         lat = round((time.time() - t_start) * 1000)
-        scores = score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline, warnings, review)
+        scores = score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline, warnings, review, flow_review)
         what = ([f"Timestral corrected on {len(review['corrections'])} day" + ("s" if len(review["corrections"]) > 1 else "")]
                 if review and review["corrections"] else [])
+        if flow_review and flow_review["correction"]:
+            what.append("river flow forecast corrected")
         what.append(f"{len(requests)} derogation request" + ("s" if len(requests) > 1 else "") if requests else "no derogation request")
         root.update(name=f"Decision cycle · {asof:%d %b %Y} · " + " · ".join(what),
                     output={"1_forecast_critique": review["verdict"] if review else "not run in this cycle",
+                            "1b_river_flow_critique": flow_review["verdict"] if flow_review else "not run in this cycle",
                             "2_grid_situation": f"tension {tens['level']}: forecast q90 demand peak {tens['peak_demand_q90_mw']} MW, published day-ahead "
                                                 f"peak price {tens['published_day_ahead_peak_eur_mwh']} EUR/MWh, "
                                                 f"{tens['environmental_offline_at_peak_mw']} MW of nuclear offline for environmental reasons at the peak",
@@ -985,7 +1041,7 @@ def _cycle(c):
            "trace": {"langfuse_trace_id": trace_id, "langfuse_url": trace_url(trace_id), "langfuse_session_id": SESSION,
                      "latency_ms": lat, "input_tokens": tok["in"], "output_tokens": tok["out"], "scores": scores},
            "tension": tens, "derogation_candidates": cands, "branches": branches,
-           "forecast_review": review, "demand_forecast_used": c["national_demand_mw"], "forecasts_source": c.get("_source") or CFG["forecasts_json"]}
+           "forecast_review": review, "flow_forecast_review": flow_review, "demand_forecast_used": c["national_demand_mw"], "forecasts_source": c.get("_source") or CFG["forecasts_json"]}
     if problems:
         res["trace"]["validation_problems"] = problems
     return res

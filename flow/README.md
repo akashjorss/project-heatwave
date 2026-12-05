@@ -20,6 +20,13 @@ public holiday, where the Timestral demand forecast is too high and the orchestr
    tension level and every later step use the corrected demand; the raw Timestral forecast is kept
    in `forecast_review.demand_before_review`.
 3. **Plant agents (Mistral Large, one per plant in scope, same prompt).**
+   - Before planning, the Saint-Laurent agent criticises the Timestral river flow forecast (with
+     `--pack` and `--simulate`). Timestral sees one station and local rain, so it misses water
+     arriving from upstream. The tool `check_flow_forecast` compares the forecast with measured flow
+     at two upstream stations (K408001001, K418001010). If they moved by at least 3 percent in one
+     day and the forecast does not contain that move, the agent calls `apply_flow_correction(shift_pct)`;
+     code rejects a shift outside the measured range. Backtest of the rule on the 35 cycles, in code,
+     before any agent run: day 1 to 2 error 1.48 to 1.14 m3/s, 8 cycles corrected, none made worse.
    - Saint-Laurent has a river forecast. Its agent gets the baseline (river heating if the power
      plan does not change) and a tool, `simulate_power_change(power_pct, start_hour_offset)`, that
      returns the counterfactual heating curve. It must lower power if the baseline breaks the limit,
@@ -59,7 +66,7 @@ public holiday, where the Timestral demand forecast is too high and the orchestr
 - **The trace output** tells the cycle in order: forecast critique, grid situation, Saint-Laurent,
   the orchestrator's decision, what waits for the operator.
 - **Prompts** are stored in Langfuse prompt management (`heatwave-plant-agent-counterfactual`,
-  `heatwave-plant-agent-notices`, `heatwave-orchestrator`, `heatwave-orchestrator-review`, `heatwave-judge`); a changed prompt text
+  `heatwave-plant-agent-notices`, `heatwave-orchestrator`, `heatwave-orchestrator-review`, `heatwave-plant-agent-flow-review`, `heatwave-judge`); a changed prompt text
   creates a new version at the next run.
 - **Scores on every cycle trace:**
 
@@ -73,6 +80,7 @@ public holiday, where the Timestral demand forecast is too high and the orchestr
   | `forecast_corrections_by_orchestrator` | number of days the orchestrator corrected in the forecast review |
   | `demand_error_before_review_mw`, `demand_error_after_review_mw` | hindsight: mean absolute error of the demand median on the corrected days, before and after the review |
   | `forecast_review_gain_pct` | hindsight: share of that error removed by the review (negative if the review made it worse) |
+  | `flow_error_before_review_m3s`, `flow_error_after_review_m3s` | hindsight: mean absolute error of the flow median before and after the plant agent's correction, on cycles with a correction |
   | `uncertainty_tradeoff_score` | Mistral Large as judge, 0.25 per criterion: cites q50 and q90, quantifies the stakes, states unknowns, defers to a human |
 
 - **Human decision:** `flow/record_decision.py --request-id <id> --decision approved|rejected` writes
@@ -104,6 +112,7 @@ All earlier keys are kept (`plant_reports`, `prescription`, `critic`, `headline`
 | Key | Content |
 |---|---|
 | `forecast_review` | the orchestrator's review of the demand forecast: `calendar`, `corrections` (date, factor, evidence), `demand_before_review`, `hindsight` (error before and after), `summary` |
+| `flow_forecast_review` | the Saint-Laurent agent's check of the river flow forecast: `verdict`, `correction` (shift in percent, or null), `evidence` (flows at the forecast station and upstream), `flow_before_review`, `hindsight` |
 | `demand_forecast_used` | the hourly demand quantiles after the review, used by every later step |
 | `trace.langfuse_url` | direct link to the cycle's trace |
 | `tension` | level (LOW, ELEVATED, HIGH), the demand and price figures behind it, MW offline for environmental reasons |
@@ -143,6 +152,7 @@ to 1,574 MW.
   the forecast pack in `forecasts/`. `to_dashboard.py`: reshapes its raw output. `record_decision.py`, `verify_langfuse.py`: see Langfuse.
   `situation.py`: tension and candidates. `national.py`: fleet
   availability from REMIT notices as known at a given time.
+- `data/upstream_flow.pkl`: daily flow at the forecast station and the two upstream stations (Hub'Eau, from ClickHouse).
 - `load_data.py`, `load_nuclear.py`, `load_limits.py`: rebuild `data/` from ClickHouse (series and REMIT
   notices to the end of July 2026, fleet, thermal limits).
 - `config.yaml`: thresholds, constants, model settings.

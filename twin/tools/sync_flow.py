@@ -18,7 +18,7 @@ from pathlib import Path
 TWIN = Path(__file__).resolve().parents[1]
 REPO = TWIN.parent
 OUT = REPO / "flow" / "out"
-READY_SESSION = "heatwave-replay-final-20261205b"
+READY_SESSION = "heatwave-replay-final-20261205c"
 
 
 def load(p):
