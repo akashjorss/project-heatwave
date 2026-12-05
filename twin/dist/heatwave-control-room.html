@@ -189,6 +189,8 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 .orf { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
 .orf button { background: #e9eef4; color: #0b0f14; border: 0; border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 650; } .orf button.sec { background: rgba(233, 238, 244, .1); color: var(--text-1); }
 
+body.view-map #chart2 { display: none; }
+
 #loading { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); font-size: 15px; transition: opacity .5s; }
 #loading.done { opacity: 0; pointer-events: none; }
 
@@ -1518,7 +1520,7 @@ function drawPrice(i) {
   legend(f, [[T.measured, 'published'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]]]);
 }
 function drawFlow(i) {
-  if (S.view !== 'twin') return drawPrice(i); const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
+  if (S.view !== 'twin') return; // France view shows demand only: the price curve follows it closely const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
   let [lo, hi] = rangeOf(arr, f.a, i); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
   const Y = yAxis(f, lo, hi); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
   // rain upstream: bars hanging from the top, solid when it has fallen, outlined when forecast

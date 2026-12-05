@@ -542,7 +542,7 @@ function drawPrice(i) {
   legend(f, [[T.measured, 'published'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]]]);
 }
 function drawFlow(i) {
-  if (S.view !== 'twin') return drawPrice(i); const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
+  if (S.view !== 'twin') return; // France view shows demand only: the price curve follows it closely const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
   let [lo, hi] = rangeOf(arr, f.a, i); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
   const Y = yAxis(f, lo, hi); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
   // rain upstream: bars hanging from the top, solid when it has fallen, outlined when forecast
