@@ -7,7 +7,7 @@
   --risk-normal: #5f7186; --risk-watch: #e6b84a; --risk-warning: #ee8a3a; --risk-critical: #f2584c;
   --measured: #e9eef4; --forecast: #7db4ff; --simulated: #f0b85a;
   --radius: 12px;
-  --left: 318px; --right: 14px; --top: 70px; --bottom: 206px;
+  --left: 318px; --right: 14px; --top: 70px; --bottom: 342px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text-1);
@@ -111,7 +111,7 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 #tip i { display: block; margin-top: 6px; font-style: normal; color: var(--accent); font-weight: 500; }
 
 /* timeline */
-#bottom { position: fixed; left: var(--left); right: var(--right); bottom: 16px; height: 182px; padding: 8px 10px 3px; display: flex; flex-direction: column; z-index: 3; }
+#bottom { position: fixed; left: var(--left); right: var(--right); bottom: 16px; height: 318px; padding: 10px 12px 3px; display: flex; flex-direction: column; z-index: 3; }
 .charts { flex: 1; min-height: 0; display: flex; gap: 14px; } .charts canvas { flex: 1 1 0; min-width: 0; height: 100%; }
 #scrub { height: 22px; width: 100%; cursor: ew-resize; flex: none; }
 
@@ -143,6 +143,10 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 .mini { display: flex; gap: 8px; margin-top: 8px; } .mini button { background: rgba(233, 238, 244, .08); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 12px; font-weight: 600; }
 .mini button.primary { background: #e9eef4; color: #0b0f14; border-color: #e9eef4; }
 .stat { font-size: 11.5px; color: var(--text-3); }
+.reqs { margin: 4px 0 12px; } .reqt { font-size: 11px; font-weight: 650; letter-spacing: .5px; text-transform: uppercase; color: var(--text-2); margin-bottom: 6px; }
+.req { border: 1px solid rgba(238, 138, 58, .5); background: rgba(238, 138, 58, .08); border-radius: 10px; padding: 9px 11px; margin-bottom: 7px; } .req.done { border-color: var(--line); background: rgba(233, 238, 244, .04); }
+.reqh { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; } .reqh b { font-size: 13.5px; color: var(--text-1); } .reqh span { font-size: 11.5px; color: var(--text-3); }
+.reqn { margin: 3px 0 4px; color: var(--text-2); } .reqw { margin: 4px 0; color: var(--text-2); } .req a { color: var(--accent); cursor: pointer; }
 
 #bCopilot { background: rgba(108, 178, 255, .16); border: 1px solid rgba(108, 178, 255, .45); color: #cfe4ff; border-radius: 9px; padding: 6px 12px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 #bCopilot:hover { background: rgba(108, 178, 255, .28); }
@@ -168,14 +172,27 @@ body.view-map #gl { visibility: hidden; } body.view-twin #map { display: none; }
 #loading.done { opacity: 0; pointer-events: none; }
 
 @media (max-width: 1250px) {
-  :root { --left: 248px; --right: 14px; --bottom: 190px; }
-  #leftcol { width: 220px; } #bottom { height: 166px; }
+  :root { --left: 248px; --right: 14px; --bottom: 314px; }
+  #leftcol { width: 220px; } #bottom { height: 290px; }
   .kpis { gap: 16px; } .kpi b { font-size: 15px; } .crumbs, .kpi:nth-child(3) { display: none; }
   .prow { grid-template-columns: 10px 1fr 80px; } .pbar { display: none; } .headline { font-size: 15px; } .big { font-size: 26px; }
   #rxBar button { font-size: 12.5px; }
 }
 @media (max-width: 1000px) {
-  :root { --left: 14px; --right: 14px; --bottom: 170px; }
+  :root { --left: 14px; --right: 14px; --bottom: 314px; }
   #leftcol, .kpis, .transport select, .brand { display: none !important; } .crumbs { display: flex; }
   #mapLegend { max-width: 200px; } .ctx { grid-template-columns: 1fr; }
 }
+
+/* agent log: forecast review, plant agent, what-if, approval outcome */
+.mini-chart { width: 100%; height: 120px; display: block; margin: 8px 0 2px; }
+.mini-leg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--text-2, rgba(233,238,244,.68)); }
+.mini-leg i { display: inline-block; width: 16px; margin-right: 5px; vertical-align: middle; }
+.tens { margin: 8px 0; }
+.fold.hl > .foldh b { color: #f0b85a; }
+.fold.whatif { border-left: 2px dashed #f0b85a; padding-left: 8px; }
+.fold.whatif > .foldh b::after { content: " WHAT-IF"; font-size: 10px; color: #f0b85a; margin-left: 6px; }
+.branch { margin: 6px 0 2px; padding: 8px 10px; border-radius: 8px; background: rgba(233,238,244,.05); font-size: 12px; }
+.branch.approved { border-left: 3px solid #4fbf8a; } .branch.rejected { border-left: 3px solid #5f7186; }
+.branch p { margin: 4px 0 0; }
+.rec { color: #4fbf8a; } .rec.err { color: #f2584c; }

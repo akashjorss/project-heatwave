@@ -241,17 +241,94 @@ function renderKPIs(i) {
 // ------------------------------------------------------------------ agent output, grouped by site
 const ACTION = { FOLLOW_PUBLISHED_ENVIRONMENTAL_REDUCTION: 'Follow the published environmental reduction', MAINTAIN_CURRENT_PLAN: 'Keep the current plan', SCHEDULE_DAY_AHEAD_MODULATION: 'Schedule a day-ahead reduction',
   KEEP_RUNNING: 'Keep running', MAINTAIN: 'Keep running', NO_ACTION: 'No action', MONITOR: 'Keep running and monitor', INTRADAY_CURTAILMENT: 'Reduce now', IMMEDIATE_INTRADAY_CUT: 'Reduce now',
-  PREPARE_ASN_DEROGATION: 'Prepare an ASN derogation', REQUEST_ASN_DEROGATION: 'Request an ASN derogation', RAMP_UP: 'Raise output', HOLD: 'Hold the current plan' };
+  PREPARE_ASN_DEROGATION: 'Prepare an ASN derogation', REQUEST_ASN_DEROGATION: 'Request an ASN derogation', RAMP_UP: 'Raise output', OPERATE_UNDER_ASN_DEROGATION: 'Operate under the ASN derogation', REDUCE_POWER: 'Reduce power', RAISE_POWER: 'Raise power', HOLD: 'Hold the current plan' };
 const actWords = (a) => ACTION[String(a || '').toUpperCase()] || String(a || '').replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 const plantOf = (k) => (D.nat && D.nat.plants.find((q) => same(k, q))) || null;
 const plantName = (k) => { const p = plantOf(k); return p ? p.name : String(k || '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()); };
 const isPublished = (a) => /PUBLISHED|FOLLOW/i.test(a.action || '');
 const actionsOf = (c) => ((c && c.prescription && c.prescription.plant_actions) || []);
 const siteAction = (c, re) => actionsOf(c).find((a) => re.test(a.plant_key || '')) || null;
-const needsApproval = (c) => actionsOf(c).some((a) => !isKeep(a) && !isPublished(a));
+const requestsOf = (c) => ((c && c.prescription && c.prescription.derogation_requests) || []);
+const isRequest = (a) => /REQUEST|DEROGATION/i.test(a.action || '');
+const pendingOf = (c) => requestsOf(c).filter((r) => !S.decisions[r.request_id]);
+const needsApproval = (c) => requestsOf(c).length > 0 || actionsOf(c).some((a) => !isKeep(a) && !isPublished(a) && !isRequest(a));
+const mwOf = (r) => r.returns_mw_at_demand_peak ?? r.recoverable_mw_at_demand_peak ?? r.recoverable_mw;
+const mwMax = (r) => r.max_returns_mw_72h ?? r.recoverable_mw;
 const actLine = (a) => `${actWords(a.action)}${!isKeep(a) && a.recommended_power_pct != null ? ', ' + fmt(a.recommended_power_pct) + '% of full output' : ''}`;
 const fold = (id, title, summary, body, cls = '') => `<div class="fold ${cls}${S.open[id] ? ' open' : ''}" data-f="${id}"><div class="foldh"><b>${title}</b><span>${summary}</span></div><div class="foldb">${body}</div></div>`;
 function wireFolds(root) { for (const el of root.querySelectorAll('.foldh')) el.onclick = () => { const id = el.parentNode.dataset.f; S.open[id] = !S.open[id]; S.key = null; S.auKey = null; }; }
+
+// small inline charts for the agent log (SVG, rebuilt with the panel)
+const LIM = '#f2584c';
+function svgChart(series, o = {}) {
+  const W = 320, H = o.h || 120, L = 40, R = 8, Tp = 8, B = 18, w = W - L - R, h = H - Tp - B;
+  let ta = 1e9, tb = -1e9, lo = 1e9, hi = -1e9;
+  for (const s of series) s.t.forEach((t, j) => { const v = s.v[j]; if (v == null) return; ta = Math.min(ta, t); tb = Math.max(tb, t); lo = Math.min(lo, v); hi = Math.max(hi, v); });
+  if (o.band) o.band.t.forEach((t, j) => { if (o.band.lo[j] != null) lo = Math.min(lo, o.band.lo[j]); if (o.band.hi[j] != null) hi = Math.max(hi, o.band.hi[j]); });
+  if (o.line != null) { lo = Math.min(lo, o.line); hi = Math.max(hi, o.line); }
+  if (ta > tb) return '';
+  const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
+  const X = (t) => (L + (t - ta) / Math.max(1, tb - ta) * w).toFixed(1), Y = (v) => (Tp + (1 - (v - lo) / (hi - lo)) * h).toFixed(1), k = o.k || 1, d = o.dec ?? 0;
+  const pth = (t, v) => { let st = '', on = false; t.forEach((x, j) => { if (v[j] == null) { on = false; return; } st += (on ? 'L' : 'M') + X(x) + ' ' + Y(v[j]); on = true; }); return st; };
+  let g = '';
+  for (let t = Math.ceil(ta / 24) * 24; t <= tb; t += 24) g += `<line x1="${X(t)}" x2="${X(t)}" y1="${Tp}" y2="${Tp + h}" stroke="${T.hair}"/><text x="${+X(t) + 3}" y="${H - 5}" fill="${T.t3}" font-size="9.5">${dateAt(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })}</text>`;
+  for (const v of [lo + pad, hi - pad]) g += `<text x="${L - 4}" y="${+Y(v) + 3}" fill="${T.t3}" font-size="9.5" text-anchor="end">${(v * k).toFixed(d)}</text>`;
+  if (o.band) { const b = o.band; g += `<path d="${pth(b.t, b.hi)}${b.t.slice().reverse().map((t, j) => 'L' + X(t) + ' ' + Y(b.lo[b.t.length - 1 - j])).join('')}Z" fill="rgba(125,180,255,.18)"/>`; }
+  if (o.line != null) g += `<line x1="${L}" x2="${L + w}" y1="${Y(o.line)}" y2="${Y(o.line)}" stroke="${LIM}" stroke-dasharray="4 3"/>`;
+  for (const s of series) g += `<path d="${pth(s.t, s.v)}" fill="none" stroke="${s.col}" stroke-width="1.8"${s.dash ? ` stroke-dasharray="${s.dash}"` : ''}/>`;
+  const leg = series.concat(o.band ? [{ col: 'rgba(125,180,255,.5)', label: o.band.label }] : []).concat(o.line != null ? [{ col: LIM, label: o.lineLabel, dash: '4 3' }] : []).filter((s) => s.label)
+    .map((s) => `<span><i style="border-top:2px ${s.dash ? 'dashed' : 'solid'} ${s.col}"></i>${esc(s.label)}</span>`).join('');
+  return `<svg class="mini-chart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">${g}</svg><div class="mini-leg">${leg}</div>`;
+}
+const dayWord = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+const DAYTYPE = { bridge_day: 'bridge day', public_holiday: 'public holiday', weekend: 'weekend', normal: 'normal day', weekday: 'working day' };
+const safeUrl = (u) => (/^https:\/\/[^"'<>\s]+$/.test(String(u || '')) ? u : null);
+const traceLink = (c) => { const u = safeUrl(c && c.trace && c.trace.langfuse_url); return u ? `<a href="${u}" target="_blank" rel="noopener">Open trace in Langfuse</a>` : ''; };
+function tensionHtml(c) {
+  const t = c.tension; if (!t || !(t.indicators || []).length) return '';
+  const lv = String(t.level || '').toLowerCase(), col = lv === 'high' ? RISK.critical : lv === 'medium' ? RISK.warning : RISK.normal;
+  return `<div class="tens"><div class="reqt">Grid tension: <b style="color:${col}">${esc(lv.replace(/^./, (x) => x.toUpperCase()))}</b></div><div class="kv">${t.indicators.map((x) => `<span>${esc(x.label)}</span><span>${fmt(x.value, /EUR/.test(x.unit) ? 0 : 0)} ${esc(String(x.unit || '').replace('EUR/MWh', '€/MWh'))}</span>`).join('')}</div></div>`;
+}
+function reviewHtml(c, open) {
+  const r = c.forecast_review; if (!r) return '';
+  const cor = (r.corrections || []).filter((x) => x.applied !== false);
+  if (!cor.length) return `<div class="stat">Demand forecast reviewed by the orchestrator: no correction.</div>`;
+  const cal = (r.calendar || []).filter((d) => d.day_type && !/^(normal|weekday|working)/.test(d.day_type));
+  const hs = r.hindsight || {}, hd = Object.keys(hs).sort();
+  let body = `<p>${esc(r.forecast_review || r.summary || '')}</p>`;
+  if (cal.length) body += `<p>Calendar: ${cal.map((d) => `<em>${dayWord(d.date)}</em> is a ${esc(DAYTYPE[d.day_type] || d.day_type.replace(/_/g, ' '))}${d.public_holiday ? ' (' + esc(d.public_holiday) + ')' : ''}`).join('; ')}.</p>`;
+  body += '<ul>' + cor.map((x) => `<li><em>${dayWord(x.date)}</em>: demand x ${x.factor}. ${esc(x.reason || '')} Peak (median) ${gw(x.day_peak_q50_mw_before)} to ${gw(x.day_peak_q50_mw_after)} GW.</li>`).join('') + '</ul>';
+  if (hd.length) body += `<div class="kv">${hd.map((d) => `<span>Error on ${dayWord(d)}, hindsight</span><span>${fmt(hs[d].mae_before_mw)} to ${fmt(hs[d].mae_after_mw)} MW</span>`).join('')}</div>`;
+  if (open && r.demand_before_review && c.demand_forecast_used) {
+    const b = r.demand_before_review, u = c.demand_forecast_used, a = D.nat && D.nat.national.demand_mw;
+    const ser = [{ t: b.t_idx, v: b.q50, col: T.forecast, dash: '5 3', label: 'Timestral, before review' }, { t: u.t_idx, v: u.q50, col: T.simulated, label: 'after review' }];
+    if (a) ser.unshift({ t: b.t_idx, v: b.t_idx.map((t) => a[t] ?? null), col: T.measured, label: 'measured (hindsight)' });
+    body += svgChart(ser, { k: 1e-3, dec: 0, band: { t: u.t_idx, lo: u.q10, hi: u.q90, label: '8 in 10 band after review' } }) + '<div class="stat">National demand, GW (median).</div>';
+  }
+  const tot = c.trace && c.trace.scores ? c.trace.scores : {};
+  return fold('c' + c.t_idx + 'f', 'Demand forecast review', `${cor.length} day${cor.length > 1 ? 's' : ''} corrected${tot.demand_error_before_review_mw != null ? `, error ${fmt(tot.demand_error_before_review_mw)} to ${fmt(tot.demand_error_after_review_mw)} MW` : ''}`, body, 'hl');
+}
+function plantAgentHtml(rep, id, open, title = 'Saint-Laurent plant agent') {
+  if (!rep || !rep.decision) return '';
+  const dcs = rep.decision, cf = rep.counterfactuals_tested || [], res = dcs.result || {};
+  let body = `<p><em>${esc(actWords(dcs.action))}</em> at ${fmt(dcs.power_pct)}% of available power${dcs.start_hour_offset != null ? ', from hour ' + dcs.start_hour_offset : ''}. Decided by the ${esc(dcs.decided_by || 'plant agent')}${dcs.verified_by_code ? ', checked by code' : ''}.${res.max_daily_heating_q90_c != null ? ` Highest daily heating, 1 in 10 case: ${Number(res.max_daily_heating_q90_c).toFixed(2)} °C against a limit of ${fmt(res.limit_daily_mean_heating_c, 1)} °C.` : ''}</p>`;
+  if (cf.length) body += `<div class="reqt">Simulations the agent ran</div><div class="kv">${cf.map((x) => `<span>${fmt(x.power_pct)}% from hour ${x.start_hour_offset ?? 0}</span><span>${x.max_daily_heating_q90_c != null ? Number(x.max_daily_heating_q90_c).toFixed(2) + ' °C' : '--'} ${x.complies_at_q90 ? 'within limit' : 'over limit'}${x.lost_mwh_vs_published_plan ? ', ' + fmt(x.lost_mwh_vs_published_plan) + ' MWh lost' : ''}</span>`).join('')}</div>`;
+  const cv = rep.curves;
+  if (open && cv && cv.baseline && cv.decision) {
+    body += svgChart([{ t: cv.baseline.t_idx, v: cv.baseline.heating_q90_c, col: T.forecast, dash: '5 3', label: 'if nothing changes' }, { t: cv.decision.t_idx, v: cv.decision.heating_q90_c, col: T.simulated, label: 'agent decision' }], { dec: 1, line: res.limit_daily_mean_heating_c ?? 1, lineLabel: 'limit' }) + '<div class="stat">River heating by the plant, 1 in 10 case, °C (simulated).</div>';
+    body += svgChart([{ t: cv.baseline.t_idx, v: cv.baseline.power_mw, col: T.forecast, dash: '5 3', label: 'if nothing changes' }, { t: cv.decision.t_idx, v: cv.decision.power_mw, col: T.simulated, label: 'agent decision' }], { h: 90 }) + '<div class="stat">Plant output, MW.</div>';
+  }
+  return fold(id, title, `${actWords(dcs.action)}, ${fmt(dcs.power_pct)}%, ${cf.length} simulation${cf.length === 1 ? '' : 's'}`, body);
+}
+function stressHtml(c) {
+  const st = D.adv && D.adv.stress_test, e = st && (st.cycles || []).find((x) => x.as_of_utc === c.as_of_utc); if (!e) return '';
+  const id = 'c' + c.t_idx + 'x', open = !!S.open[id], a = e.standard_rule, b = e.under_derogation;
+  const line = (r, lab) => (r && r.decision ? `<span>${lab}</span><span>${esc(actWords(r.decision.action))}, ${fmt(r.decision.power_pct)}%${r.decision.result && r.decision.result.max_daily_heating_q90_c != null ? ', heating ' + Number(r.decision.result.max_daily_heating_q90_c).toFixed(2) + ' °C' : ''}</span>` : '');
+  let body = `<p>${esc(st.note || e.scenario || '')}</p><div class="kv">${line(a, `Standard rule (${fmt(a && a.decision && a.decision.result && a.decision.result.limit_daily_mean_heating_c, 1)} °C)`)}${line(b, `Under a granted derogation (${fmt(st.relaxed_limit_c, 1)} °C)`)}</div>`;
+  if (open && a && a.curves && b && b.curves) body += svgChart([{ t: a.curves.decision.t_idx, v: a.curves.decision.power_mw, col: T.forecast, label: 'standard rule' }, { t: b.curves.decision.t_idx, v: b.curves.decision.power_mw, col: T.simulated, dash: '5 3', label: 'under derogation' }], { h: 90 }) + '<div class="stat">Plant output in the what-if, MW.</div>';
+  const u = safeUrl(e.langfuse_url); if (u) body += `<p><a href="${u}" target="_blank" rel="noopener">Open the what-if trace in Langfuse</a></p>`;
+  return fold(id, 'What-if: Loire flow at ' + Math.round((e.flow_factor ?? st.flow_factor) * 100) + '%', 'stress test, not a forecast', body, 'whatif');
+}
 
 function renderSite(i) {
   const c = cycleAt(D.adv, i), rp = tw().replay, now = +dateAt(i), key = [c && c.as_of_utc, Math.floor(i), JSON.stringify(S.open)].join('|');
@@ -262,12 +339,12 @@ function renderSite(i) {
   const notices = Object.values(latest).filter((n) => !/annul/i.test(n.status || '') && Date.parse(n.end) > now && Date.parse(n.start) < now + 72 * 3600e3 && n.available_mw < 900).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
   const dt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   box.innerHTML =
-    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
-    fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant. The red line on the temperature chart is the highest downstream temperature allowed: estimated upstream temperature plus 1.0 °C.</p>') +
+    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct)}%</em> of available power, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
+    fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant.</p>') +
     fold('s3', 'EDF notices', notices.length ? notices.length + ' in the next 72 h' : 'none in the next 72 h', notices.length ? '<ul>' + notices.map((n) => `<li><em>${esc(n.unit)}</em> at ${fmt(n.available_mw)} MW, ${dt(n.start)} to ${dt(n.end)}${n.cause ? ' (' + esc(n.cause) + ')' : ''}</li>`).join('') + '</ul>' : '<p>Both reactors are declared fully available.</p>') +
     fold('s4', 'Checks', warns.length ? warns.length + ' warning' + (warns.length > 1 ? 's' : '') : 'no warnings', warns.length ? '<ul>' + warns.map((w) => `<li>${esc(w)}</li>`).join('') + '</ul>' : '<p>No warnings.</p>') +
-    fold('s5', 'Audit trail', c && c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', c ? `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}<p><a data-open="audit">Open the agent log</a></p>` : '');
-  wireFolds(box); for (const el of box.querySelectorAll('[data-open]')) el.onclick = () => openAudit(true);
+    fold('s5', 'Audit trail', c && c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', c ? `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}<p><a data-open="audit">Open the agent log</a></p>` : '');
+  wireFolds(box); for (const el of box.querySelectorAll('a[data-open]')) el.onclick = () => openAudit(true);
 }
 
 function openAudit(on) { if (on) $('copilot').classList.add('hidden'); $('audit').classList.toggle('hidden', !on); S.auKey = null; if (on) { const c = cycleAt(D.adv, tw().cur.i); if (c) S.open['c' + c.t_idx] = true; } }
@@ -279,33 +356,55 @@ function renderAudit(i) {
   body.innerHTML = list.length ? list.map((c) => {
     const rx = c.prescription || {}, nc = rx.national_context || {}, acts = actionsOf(c), crit = c.critic || {}, id = idOf(c), dec = S.decisions[id], need = needsApproval(c);
     const red = acts.filter((a) => !isKeep(a)).length, risk = RISK[c.risk_level] ? c.risk_level : 'normal';
-    const sum = need ? (dec ? (dec.status === 'approved' ? 'approved' : 'rejected') : 'needs your approval') : red ? `${red} site${red > 1 ? 's' : ''} reduced by notice` : 'no change';
+    const reqs = requestsOf(c), pend = pendingOf(c).length, ten = c.tension || null;
+    const sum = reqs.length ? (pend ? `${pend} derogation request${pend > 1 ? 's' : ''} to approve` : `${reqs.length} request${reqs.length > 1 ? 's' : ''} decided`) : need ? (dec ? (dec.status === 'approved' ? 'approved' : 'rejected') : 'needs your approval') : red ? `${red} site${red > 1 ? 's' : ''} reduced by notice` : 'no change';
+    const dtu = (x) => (/^\d{4}-/.test(String(x)) ? new Date(x).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : esc(x));
+    const reqHtml = reqs.map((r) => { const d = S.decisions[r.request_id], br = (c.branches || {})[r.request_id], out = d && br ? (d.status === 'approved' ? br.if_approved : br.if_rejected) : null;
+      return `<div class="req${d ? ' done' : ''}"><div class="reqh"><b>${esc(plantName(r.plant_key))}</b><span>${(r.units || []).map(esc).join(', ')}</span></div>
+        <div class="reqn">Would return <em>${fmt(mwOf(r))} MW</em> at the demand peak${mwMax(r) != null && mwMax(r) !== mwOf(r) ? ', up to ' + fmt(mwMax(r)) + ' MW within 72 h' : ''}. From ${dtu(r.from_utc)}${r.until_utc ? ' until ' + dtu(r.until_utc) : ''}.</div>
+        ${S.open['r' + r.request_id] ? `<div class="reqw">${esc(r.rationale || '')}</div>` : `<a data-why="r${esc(r.request_id)}">Why</a>`}
+        ${d ? `<div class="stat"><b style="color:var(--text-1)">${d.status === 'approved' ? 'Approved' : 'Rejected'}</b> by the duty officer, ${esc(d.at)}. <a data-undo="${esc(r.request_id)}">Undo</a>${d.rec ? `<br><span class="rec${d.rec === 'recorded' ? '' : ' err'}">${d.rec === 'recorded' ? 'Recorded in Langfuse and in the decision log.' : d.rec === 'sending' ? 'Recording...' : 'Not recorded: ' + esc(d.rec)}</span>` : ''}</div>${out ? `<div class="branch ${d.status}"><b>${esc(out.headline || '')}</b>${(out.plant_actions || []).map((pa) => `<div class="site"><b>${esc(plantName(pa.plant_key))}</b>: <span class="w">${esc(actLine(pa))}</span></div>`).join('')}${out.plant_report && out.plant_report.summary ? `<p>${esc(out.plant_report.summary)}</p>` : ''}</div>` : ''}` : `<div class="mini"><button class="primary" data-ok="${esc(r.request_id)}">Approve</button><button data-no="${esc(r.request_id)}">Reject</button></div>`}</div>`; }).join('');
+    const tenLine = ten ? `<span>Grid tension</span><span>${esc(String(ten.level || '').replace(/^./, (x) => x.toUpperCase()))}</span>` : '';
+    const aps = c.approval_summary && c.approval_summary.if_all_approved;
     const sites = acts.slice().sort((x, y) => (isKeep(x) ? 1 : 0) - (isKeep(y) ? 1 : 0)).map((a) => `<div class="site"><b>${esc(plantName(a.plant_key))}</b>: <span class="w">${esc(actLine(a))}</span>${a.rationale ? '<br>' + esc(a.rationale) : ''}</div>`).join('');
-    const b = `<p>${esc(c.headline || '')}</p>
-      <div class="kv"><span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
+    const slr = (c.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || ''));
+    const b = `<p>${esc(c.headline || '')}</p>${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}
+      ${tensionHtml(c)}${reviewHtml(c, !!S.open['c' + c.t_idx + 'f'])}${plantAgentHtml(slr, 'c' + c.t_idx + 'p', !!S.open['c' + c.t_idx + 'p'])}
+      ${reqs.length ? `<div class="reqs"><div class="reqt">Derogation requests to the nuclear safety authority (ASN)</div>${reqHtml}${aps ? `<div class="stat">If all are approved: ${fmt(aps.returns_mw_at_demand_peak)} MW back at the demand peak; offline for environmental constraints at the peak goes from ${fmt(aps.environmental_offline_at_peak_mw_before)} to ${fmt(aps.environmental_offline_at_peak_mw_after)} MW.</div>` : ''}</div>` : ''}
+      <div class="kv">${tenLine}<span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
         <span>Nuclear offline (EDF notices)</span><span>${gw(nc.offline_nuclear_remit_mw)} GW</span>
         ${nc.offline_environmental_remit_mw != null ? `<span>of which environmental constraints</span><span>${gw(nc.offline_environmental_remit_mw)} GW</span>` : ''}
         ${nc.day_ahead_price_published && nc.day_ahead_price_published.peak_eur_mwh != null ? `<span>Day-ahead price, peak (published)</span><span>${fmt(nc.day_ahead_price_published.peak_eur_mwh)} €/MWh</span>` : ''}</div>
       ${fold('c' + c.t_idx + 's', 'By site', acts.length + ' site' + (acts.length === 1 ? '' : 's'), sites || '<p>No action.</p>')}
       ${fold('c' + c.t_idx + 'k', 'Checks', (crit.warnings || []).length + ' warning' + ((crit.warnings || []).length === 1 ? '' : 's'), '<ul>' + ((crit.warnings || []).map((w) => `<li>${esc(w)}</li>`).join('') || '<li>No warnings.</li>') + '</ul>')}
+      ${stressHtml(c)}
       ${fold('c' + c.t_idx + 't', 'Trade-off', '', `<p>${esc(rx.tradeoff_summary || '')}</p>`)}
-      ${fold('c' + c.t_idx + 'a', 'Audit trail', c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}`)}
-      ${need ? (dec ? `<div class="stat">${dec.status === 'approved' ? 'Approved' : 'Rejected'} by the duty officer, ${esc(dec.at)}. <a data-undo="${esc(id)}">Undo</a></div>` : `<div class="mini"><button class="primary" data-ok="${esc(id)}">Approve</button><button data-no="${esc(id)}">Reject</button></div>`) : '<div class="stat">Logged automatically: no new change to plant output was requested, so no approval is needed.</div>'}`;
-    return fold('c' + c.t_idx, `<i class="rd" style="display:inline-block;background:${RISK[risk]};margin-right:8px"></i>${when(new Date(c.as_of_utc))}${c === cur ? '<i class="tagnow" style="font-style:normal">CURRENT</i>' : ''}`, sum, b, 'cyc' + (c === cur ? ' now' : ''));
+      ${fold('c' + c.t_idx + 'a', 'Audit trail', c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}`)}
+      ${reqs.length ? '' : need ? (dec ? `<div class="stat">${dec.status === 'approved' ? 'Approved' : 'Rejected'} by the duty officer, ${esc(dec.at)}. <a data-undo="${esc(id)}">Undo</a></div>` : `<div class="mini"><button class="primary" data-ok="${esc(id)}">Approve</button><button data-no="${esc(id)}">Reject</button></div>`) : '<div class="stat">Logged automatically: no new change to plant output was requested, so no approval is needed.</div>'}`;
+    return fold('c' + c.t_idx, `<i class="rd" style="display:inline-block;background:${RISK[risk]};margin-right:8px"></i>${when(new Date(c.as_of_utc))}${c === cur && i - c.t_idx <= 24 ? '<i class="tagnow" style="font-style:normal">CURRENT</i>' : ''}`, sum, b, 'cyc' + (c === cur ? ' now' : ''));
   }).join('') : '<p class="stat" style="padding:14px 0">No decision cycle yet at this point of the replay.</p>';
   wireFolds(body);
-  const decide = (id, status) => { S.decisions[id] = { status, at: when(dateAt(tw().cur.i)) }; save(); S.auKey = null; };
+  const isReq = (id) => D.adv.cycles.some((c) => requestsOf(c).some((r) => r.request_id === id));
+  const decide = (id, status) => {
+    S.decisions[id] = { status, at: when(dateAt(tw().cur.i)) }; save(); S.auKey = null;
+    if (DATA || !isReq(id)) return;
+    S.decisions[id].rec = 'sending';
+    fetch('/api/decision', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_id: id, decision: status, operator: 'duty officer', note: 'from the control room' }) })
+      .then((r) => r.json()).then((j) => { if (S.decisions[id]) { S.decisions[id].rec = j.ok ? 'recorded' : (j.error || 'error'); save(); S.auKey = null; } })
+      .catch((e) => { if (S.decisions[id]) { S.decisions[id].rec = String(e.message || e); save(); S.auKey = null; } });
+  };
   for (const el of body.querySelectorAll('[data-ok]')) el.onclick = () => decide(el.dataset.ok, 'approved');
   for (const el of body.querySelectorAll('[data-no]')) el.onclick = () => decide(el.dataset.no, 'rejected');
   for (const el of body.querySelectorAll('[data-undo]')) el.onclick = () => { delete S.decisions[el.dataset.undo]; save(); S.auKey = null; };
+  for (const el of body.querySelectorAll('[data-why]')) el.onclick = () => { S.open[el.dataset.why] = true; S.auKey = null; };
 }
 function renderStatus(i) {
   const c = cycleAt(D.adv, i), risk = c && RISK[c.risk_level] ? c.risk_level : 'normal';
-  const pend = D.adv ? D.adv.cycles.filter((x) => x.t_idx <= i && needsApproval(x) && !S.decisions[idOf(x)]).length : 0;
+  const pend = c ? (requestsOf(c).length ? pendingOf(c).length : (needsApproval(c) && !S.decisions[idOf(c)] ? 1 : 0)) : 0;
   $('auditDot').style.background = c ? RISK[risk] : RISK.normal; $('auditWord').textContent = c ? RISK_WORD[risk] + (pend ? ` · ${pend} to approve` : '') : 'No cycle yet';
 }
 
-// ------------------------------------------------------------------ copilot (questions and answers, small Mistral model)
+// ------------------------------------------------------------------ Copilotstral (questions and answers, small Mistral model)
 const CO = { msgs: [], busy: false };
 const API = location.protocol.startsWith('http') ? '/api/copilot' : 'http://127.0.0.1:8777/api/copilot';
 function copilotContext() {
@@ -340,7 +439,7 @@ async function ask(q) {
     const r = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messages: CO.msgs.filter((m) => !m.wait && m.role !== 'error').map((m) => ({ role: m.role, content: m.content })), context: copilotContext() }) });
     const j = await r.json(); CO.msgs.pop();
     if (j.reply) CO.msgs.push({ role: 'assistant', content: j.reply, meta: `${j.model || 'Mistral Small'} · ${(j.latency_ms / 1000).toFixed(1)} s · data at ${when(dateAt(tw().cur.i))}` }); else CO.msgs.push({ role: 'error', content: j.error || 'No answer.' });
-  } catch (e) { CO.msgs.pop(); CO.msgs.push({ role: 'error', content: 'The copilot needs the local server: python3 twin/server.py' }); }
+  } catch (e) { CO.msgs.pop(); CO.msgs.push({ role: 'error', content: 'Copilotstral needs the local server: python3 twin/server.py' }); }
   CO.busy = false; $('coSend').disabled = false; renderCopilot(); $('coIn').focus();
 }
 function openCopilot(on) { if (on) $('audit').classList.add('hidden'); $('copilot').classList.toggle('hidden', !on); if (on) { renderCopilot(); setTimeout(() => $('coIn').focus(), 50); } }
@@ -374,6 +473,20 @@ function band(f, Y, ser, k, fill) { const c = f.c; c.fillStyle = fill; c.beginPa
 function measured(f, Y, arr, i, k = 1) { const c = f.c, n = arr.length; c.strokeStyle = T.measured; c.lineWidth = 2; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(n - 1, Math.floor(i)); t++) { if (arr[t] == null) continue; st ? c.lineTo(f.X(t), Y(arr[t] * k)) : c.moveTo(f.X(t), Y(arr[t] * k)); st = true; } const vi = lerp(arr, i); if (vi != null) { c.lineTo(f.X(i), Y(vi * k)); c.stroke(); c.fillStyle = '#fff'; c.beginPath(); c.arc(f.X(i), Y(vi * k), 3.5, 0, 7); c.fill(); } else c.stroke(); }
 function rangeOf(arr, a, i, k = 1) { let lo = 1e9, hi = -1e9; for (let t = Math.max(0, Math.floor(a)); t <= Math.min(arr.length - 1, Math.ceil(i)); t++) if (arr[t] != null) { lo = Math.min(lo, arr[t] * k); hi = Math.max(hi, arr[t] * k); } return [lo, hi]; }
 
+// What-if curve with the plant's inertia: output moves at the ramp rates of heatwave/physics.py
+// (25% of full power per hour down, 6.5% up) and the heat sent to the river follows with a 2 h lag.
+// The curve starts on the forecast at "now" and leaves it gradually, so it has no jump.
+const RAMP_DOWN = 0.25, RAMP_UP = 0.065, TAU_H = 2.0;
+function rampCurve(ser, hs, i, target) {
+  const at = (arr, t) => { const tt = ser.t_idx; if (t <= tt[0]) return arr[0]; for (let j = 1; j < tt.length; j++) if (t <= tt[j]) { const f = (t - tt[j - 1]) / (tt[j] - tt[j - 1]); return arr[j - 1] * (1 - f) + arr[j] * f; } return arr[arr.length - 1]; };
+  const end = ser.t_idx[ser.t_idx.length - 1], t = [], v = [], dt = 0.25; let p = 1, th = 1, hours = null;
+  for (let x = Math.max(i, ser.t_idx[0]); x <= end + 1e-6; x += dt) {
+    t.push(x); v.push(at(ser.q50, x) - at(hs.q50, x) * (1 - th));
+    const d = target - p; p += Math.sign(d) * Math.min(Math.abs(d), (d < 0 ? RAMP_DOWN : RAMP_UP) * dt); th += (p - th) * (1 - Math.exp(-dt / TAU_H));
+    if (hours == null && Math.abs(th - target) < 0.02) hours = Math.max(1, Math.round(x + dt - i));
+  }
+  return { t, v, hours: hours == null ? Math.round(end - i) + '+' : hours };
+}
 function drawChart(i) {
   const rp = tw().replay, twin = S.view === 'twin', fcyc = cycleAt(D.fc, i);
   if (!twin) { // France: national demand
@@ -381,25 +494,34 @@ function drawChart(i) {
     let [lo, hi] = rangeOf(arr, f.a, i, 1e-3); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j] / 1000); hi = Math.max(hi, ser.q90[j] / 1000); }
     const Y = yAxis(f, lo, hi); f.c.save(); f.c.beginPath(); f.c.rect(f.L, f.Tp - 3, f.w, f.h + 6); f.c.clip();
     if (ser) { band(f, Y, ser, 1e-3, 'rgba(125,180,255,.2)'); f.c.strokeStyle = T.forecast; f.c.lineWidth = 1.8; f.c.setLineDash([6, 4]); pathOf(f.c, f.X, Y, ser.t_idx, ser.q50, 1e-3); f.c.stroke(); f.c.setLineDash([]); }
+    const ac = cycleAt(D.adv, i), rv = ac && ac.forecast_review && (ac.forecast_review.corrections || []).some((x) => x.applied !== false) && ac.demand_forecast_used && i - ac.t_idx <= 24 ? ac.demand_forecast_used : null;
+    if (rv) { f.c.strokeStyle = T.simulated; f.c.lineWidth = 2; pathOf(f.c, f.X, Y, rv.t_idx, rv.q50, 1e-3); f.c.stroke(); }
     measured(f, Y, arr, i, 1e-3); f.c.restore(); nowLine(f, i);
-    legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]]]); return;
+    legend(f, [[T.measured, 'measured'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]], ...(rv ? [[T.simulated, 'after the orchestrator review']] : [])]); return;
   }
   // plant: downstream temperature against the highest temperature the rule allows
   const f = chartFrame(chart, i, 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
-  const limPast = (t) => (arr[t] == null ? null : arr[t] - heat(t, 1) + 1.0), limFut = ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] + 1.0) : null, cf = what < 0.999 && ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] * (1 - what)) : null;
-  let [lo, hi] = rangeOf(arr, f.a, i); for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v != null) hi = Math.max(hi, v); }
-  if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j], cf ? cf[j] : 1e9); hi = Math.max(hi, ser.q90[j], limFut ? limFut[j] : -1e9); }
+  const limPast = (t) => (arr[t] == null ? null : arr[t] - heat(t, 1) + 1.0), limFut = ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] + 1.0) : null, cfc = what < 0.999 && ser && hs ? rampCurve(ser, hs, i, what) : null, cf = cfc && cfc.v;
+  let [lo, hi] = rangeOf(arr, f.a, i);   if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
   const Y = yAxis(f, lo, hi, '°'); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
   if (ser) { band(f, Y, ser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, ser.t_idx, ser.q50); c.stroke(); c.setLineDash([]); }
-  if (cf) { c.strokeStyle = T.simulated; c.lineWidth = 2.2; c.setLineDash([2, 4]); c.lineCap = 'round'; pathOf(c, f.X, Y, ser.t_idx, cf); c.stroke(); c.setLineDash([]); c.lineCap = 'butt'; }
-  c.strokeStyle = RISK.critical; c.lineWidth = 1.8; c.beginPath(); let st = false; for (let t = Math.max(0, Math.floor(f.a)); t <= Math.min(arr.length - 1, Math.floor(i)); t++) { const v = limPast(t); if (v == null) continue; st ? c.lineTo(f.X(t), Y(v)) : c.moveTo(f.X(t), Y(v)); st = true; }
-  if (limFut) for (let j = 0; j < ser.t_idx.length; j++) { st ? c.lineTo(f.X(ser.t_idx[j]), Y(limFut[j])) : c.moveTo(f.X(ser.t_idx[j]), Y(limFut[j])); st = true; } c.stroke();
+  if (cf) { c.strokeStyle = T.simulated; c.lineWidth = 2.2; c.setLineDash([2, 4]); c.lineCap = 'round'; pathOf(c, f.X, Y, cfc.t, cf); c.stroke(); c.setLineDash([]); c.lineCap = 'butt'; }
+  const acyc = cycleAt(D.adv, i), srep = acyc && (acyc.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || '')), cv = srep && srep.curves, agentDiff = cv && cv.decision && cv.baseline && cv.decision.power_mw.some((v, j) => Math.abs(v - cv.baseline.power_mw[j]) > 5);
+  if (agentDiff) { c.strokeStyle = '#7fe0b0'; c.lineWidth = 2.2; c.setLineDash([8, 3, 2, 3]); pathOf(c, f.X, Y, cv.decision.t_idx, cv.decision.downstream_temp_q50_c); c.stroke(); c.setLineDash([]); }
   measured(f, Y, arr, i); c.restore(); nowLine(f, i);
   { const m = 1 - heat(i, what); c.font = `600 12px ${FONT}`; c.textAlign = 'right'; c.fillStyle = m < 0 ? RISK.critical : m < 0.15 ? RISK.warning : T.ink; c.fillText(m >= 0 ? `now ${m.toFixed(2)} °C below the limit` : `now ${(-m).toFixed(2)} °C over the limit`, f.L + f.w, 9); }
-  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `with the plant at ${Math.round(what * 100)}%`, [2, 4]]] : []), [RISK.critical, wide ? 'highest allowed (upstream + 1.0 °C)' : 'highest allowed']]);
+  const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `plant to ${Math.round(what * 100)}%, reached in about ${cfc.hours} h`, [2, 4]]] : []), ...(agentDiff ? [['#7fe0b0', 'as the agent recommends', [8, 3, 2, 3]]] : [])]);
+}
+function drawPrice(i) {
+  const n = D.nat, arr = n && n.national.price_eur_mwh, fcyc = cycleAt(D.fc, i), ser = fcyc && fcyc.day_ahead_price_eur_mwh, f = chartFrame($('chart2'), i, 'Day-ahead price, €/MWh'), c = f.c; if (!arr) return;
+  let [lo, hi] = rangeOf(arr, f.a, i); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { if (ser.q10[j] != null) lo = Math.min(lo, ser.q10[j]); if (ser.q90[j] != null) hi = Math.max(hi, ser.q90[j]); }
+  const Y = yAxis(f, lo, hi); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
+  if (ser) { band(f, Y, ser, 1, 'rgba(125,180,255,.2)'); c.strokeStyle = T.forecast; c.lineWidth = 1.8; c.setLineDash([6, 4]); pathOf(c, f.X, Y, ser.t_idx, ser.q50); c.stroke(); c.setLineDash([]); }
+  measured(f, Y, arr, i); c.restore(); nowLine(f, i);
+  legend(f, [[T.measured, 'published'], [T.forecast, 'Timestral forecast, 8 in 10 band', [6, 4]]]);
 }
 function drawFlow(i) {
-  if (S.view !== 'twin') return; const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
+  if (S.view !== 'twin') return drawPrice(i); const rp = tw().replay, fcyc = cycleAt(D.fc, i), f = chartFrame($('chart2'), i, 'Loire flow, m³/s', 44), arr = rp.river_flow_m3s, ser = fcyc && fcyc.saint_laurent && fcyc.saint_laurent.river_flow_m3s, c = f.c;
   let [lo, hi] = rangeOf(arr, f.a, i); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
   const Y = yAxis(f, lo, hi); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
   // rain upstream: bars hanging from the top, solid when it has fallen, outlined when forecast
@@ -432,7 +554,7 @@ function renderLegend() {
   $('mapLegend').innerHTML = `<b>${m === 'balance' ? 'Regional balance: production minus demand' : m === 'demand' ? 'Regional demand' : 'Regional nuclear output'}</b>
     <div class="steps" style="background:${grad}"></div><div class="ends"><span>${m === 'balance' ? 'uses 6 GW more' : '0'}</span><span>${m === 'balance' ? 'produces 6 GW more' : '9 GW'}</span></div>
     <div class="ln"><span class="ring"></span>Plant: white arc is the available share</div>
-    ${m === 'balance' ? '<div class="ln"><span class="arc"></span>Net transfer, simulated from the balance</div>' : ''}`;
+    ${m === 'balance' ? '<div class="ln"><span class="arc"></span>Net transfer, simulated from the balance</div>' : ''}<div class="ln hidden" id="regGap">Regional data ends on 5 July: regions are grey after that.</div>`;
 }
 for (const b of document.querySelectorAll('#metricSeg button')) b.onclick = () => { S.metric = b.dataset.m; for (const o of document.querySelectorAll('#metricSeg button')) o.classList.toggle('on', o === b); renderLegend(); };
 $('crumbFrance').onclick = () => setView('map'); $('crumbPlant').onclick = () => setView('twin');
@@ -445,7 +567,7 @@ function frame(now) {
   const t = tw(); if (!t || !t.replay) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt; const i = t.cur.i;
   const rb = $('ribbon'); rb.classList.toggle('whatif', t.cur.what < 0.999); rb.textContent = t.cur.what < 0.999 ? 'WHAT IF' : 'REPLAY';
-  renderKPIs(i); renderStatus(i); if (S.view === 'map') { drawMap(i); renderFleet(false); } else renderSite(i);
+  renderKPIs(i); renderStatus(i); { const g = $('regGap'), r0 = D.nat && Object.values(D.nat.regions)[0]; if (g && r0) g.classList.toggle('hidden', r0.demand_mw[Math.min(r0.demand_mw.length - 1, Math.floor(i))] != null); } if (S.view === 'map') { drawMap(i); renderFleet(false); } else renderSite(i);
   renderAudit(i); drawChart(i); drawFlow(i); drawScrub(i);
 }
 (async function start() {

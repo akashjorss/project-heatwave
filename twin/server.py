@@ -2,12 +2,18 @@
 
     python3 twin/server.py [port]        (default 8777, binds to 127.0.0.1 only)
 
+POST /api/decision {"request_id": "...", "decision": "approved"|"rejected", "note": "..."}
+Records the operator's decision on a derogation request with flow/record_decision.py (run with the repository's .venv),
+which writes the Langfuse score hitl_decision and a line in flow/out/decisions.jsonl.
+
 POST /api/copilot  {"messages": [{"role": "user"|"assistant", "content": "..."}], "context": {...}}
-The copilot is a small Mistral model for questions and answers about what is on screen. It is separate from the
+Copilotstral is a small Mistral model for questions and answers about what is on screen. It is separate from the
 decision agents and takes no decisions. The API key is read from the repository's .env and never leaves this process.
 """
 import json
 import os
+import re
+import subprocess
 import sys
 import time
 import urllib.error
@@ -18,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 MODEL = os.environ.get("COPILOT_MODEL", "mistral-small-latest")
 SYSTEM = (
-    "You are the copilot of a control-room dashboard used by duty officers and grid dispatchers during a heatwave in France. "
+    "You are Copilotstral, the question and answer assistant of a control-room dashboard used by duty officers and grid dispatchers during a heatwave in France. "
     "You answer questions about what the dashboard shows: nuclear plant availability, river temperature and flow, the plant's heating of the river against its limit, "
     "national electricity demand, forecasts, and the recommendations written by separate decision agents. "
     "Use only the JSON context provided below and general knowledge to explain terms. If the context does not contain the answer, say so plainly. "
@@ -70,7 +76,34 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json(200, {"ok": bool(api_key()), "model": MODEL})
         return super().do_GET()
 
+    def _decision(self):
+        try:
+            req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0")) or 0) or b"{}")
+        except Exception:
+            return self._json(400, {"error": "bad request body"})
+        rid, dec = str(req.get("request_id", "")), str(req.get("decision", ""))
+        note, op = str(req.get("note", ""))[:300], str(req.get("operator", "duty officer"))[:60]
+        if not re.fullmatch(r"[A-Za-z0-9_\-]{3,80}", rid) or dec not in ("approved", "rejected"):
+            return self._json(400, {"error": "request_id or decision not valid"})
+        repo = ROOT.parent
+        py = repo / ".venv" / "bin" / "python"
+        cmd = [str(py if py.exists() else sys.executable), str(repo / "flow" / "record_decision.py"), "--request-id", rid, "--decision", dec, "--note", note, "--operator", op]
+        try:
+            out = subprocess.run(cmd, cwd=str(repo), capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return self._json(504, {"error": "record_decision.py timed out"})
+        if out.returncode != 0:
+            msg = (out.stderr or out.stdout or "").strip().splitlines()
+            return self._json(502, {"error": (msg[-1] if msg else "record_decision.py failed")[:300]})
+        try:
+            line = json.loads(out.stdout.strip().splitlines()[-1])
+        except Exception:
+            line = {"raw": out.stdout[-300:]}
+        return self._json(200, {"ok": True, "recorded": line})
+
     def do_POST(self):
+        if self.path.startswith("/api/decision"):
+            return self._decision()
         if not self.path.startswith("/api/copilot"):
             return self._json(404, {"error": "not found"})
         key = api_key()

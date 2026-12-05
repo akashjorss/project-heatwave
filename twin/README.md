@@ -3,10 +3,10 @@
 One page with two views, built for the demo:
 
 - **France map**: 12 regions coloured by their balance (production minus demand), main rivers, the 18 nuclear sites with their available share of installed power, and transfers from surplus to deficit regions. Click Saint-Laurent to open its twin.
-- **Saint-Laurent B twin**: a 3D model of the plant on the Loire. The river can be coloured by temperature or by the share of the heating limit the plant uses. A slider answers "what if the plant runs at X%".
+- **Saint-Laurent B twin**: a 3D model of the plant on the Loire. A slider answers "what if the plant runs at X%".
 - **Grouped by site**: the plant view carries small collapsed sections about that site (recommendation, regulation, EDF notices, checks, audit trail). Nothing sits on the right of the map.
 - **Agent log** (top bar): every decision cycle with its inputs, actions by site, checks and trace, so decisions can be audited. Approval is asked only when a cycle requests a new change to plant output.
-- **Copilot** (top bar): a question and answer chat on a small Mistral model (`mistral-small-latest`). It reads the same data as the screen at the current replay time. It is separate from the decision agents and takes no decisions.
+- **Copilotstral** (top bar): a question and answer chat on a small Mistral model (`mistral-small-latest`). It reads the same data as the screen at the current replay time. It is separate from the decision agents and takes no decisions.
 - **Charts**: measured values stop at "now"; the Timestral forecast band runs ahead of it. The plant view shows the downstream temperature against the highest temperature the rule allows (upstream + 1.0 °C), the same forecast with the plant at a chosen output, and the Loire flow with rain upstream.
 
 ## Run
@@ -15,13 +15,15 @@ One page with two views, built for the demo:
 python3 twin/server.py
 ```
 
-Open `http://127.0.0.1:8777/`. The server is plain Python (no packages): it serves the page and the copilot endpoint, and reads `MISTRAL_API_KEY` from the repository's `.env`. Or open the single offline file `dist/heatwave-control-room.html` (no server, no network). Rebuild it after any change:
+Open `http://127.0.0.1:8777/`. The server is plain Python (no packages): it serves the page and the Copilotstral endpoint (`/api/copilot`), and reads `MISTRAL_API_KEY` from the repository's `.env`. Or open the single offline file `dist/heatwave-control-room.html` (no server, no network). Rebuild it after any change:
 
 ```bash
 python3 tools/build_html.py
 ```
 
-Keys: space plays or pauses, Escape goes back to France, Shift+R clears the recorded decisions. URL options: `?view=twin`, `?i=250` (hour of the replay), `?mode=heat`.
+Data sync (advisories from `flow/out/`, replay window and Timestral forecasts to 18 July, then the offline build): `.venv/bin/python twin/tools/sync_flow.py` from the repository root. `POST /api/decision` records Approve or Reject on a derogation request with `flow/record_decision.py` (Langfuse score and `flow/out/decisions.jsonl`).
+
+Keys: space plays or pauses, Escape goes back to France, Shift+R clears the recorded decisions. URL options: `?view=twin`, `?i=250` (hour of the replay).
 
 ## What is measured, forecast, simulated
 
