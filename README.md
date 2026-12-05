@@ -75,12 +75,27 @@ For the replay, use only measurements, forecasts, and notices available at the t
 
 ## Public data
 
-The demo uses public data sources that can be accessed without API keys.
+All sources below are real public French datasets verified live **without API keys**, ready to ingest into ClickHouse across multiple nuclear plants (Garonne, Rhône, and Loire basins):
 
-- **Weather** from live or archived Open-Meteo forecasts. The free endpoint is for non-commercial use and has rate limits. Credit Open-Meteo when using its CC BY 4.0 data. [Forecast archives](https://open-meteo.com/en/docs/previous-runs-api) · [Access terms](https://open-meteo.com/en/pricing)
-- **River temperature** from Hub’Eau monitoring stations. [Hub’Eau temperature API](https://www.data.gouv.fr/dataservices/hubeau-temperature-des-cours-deau)
-- **Electricity demand** from RTE éCO₂mix historical downloads. [RTE archives](https://www.rte-france.com/donnees-publications/eco2mix-donnees-temps-reel/telecharger-indicateurs)
-- **Generation reductions** from public EDF availability notices. [EDF downloads and feeds](https://doaat.edf.fr/sites/default/files/doaat-indispo-helpline/Note_explicative_publication_EDF_FR_v0.pdf)
+- **EDF Nuclear Fleet & Official Thermal Limits (Data-Fair REST/CSV API):**
+  - Nuclear units catalog (57 units: GPS, `puissance_installee`, `puissance_minimum_de_conception`): [`centrales-de-production-nucleaire-edf`](https://opendata.edf.fr/data-fair/api/v1/datasets/centrales-de-production-nucleaire-edf/lines?size=100)
+  - Official ASN/EDF river thermal discharge limits per plant (51 rules: `T_aval max`, `ΔT max`, flow thresholds): [`seuils-et-limites-des-rejets-thermiques-aux-abords-des-centrales-nucleaires-d-edf-sa`](https://opendata.edf.fr/data-fair/api/v1/datasets/seuils-et-limites-des-rejets-thermiques-aux-abords-des-centrales-nucleaires-d-edf-sa/lines?size=100)
+  - Historical REMIT outage notices since 2015 (413k rows, with causal `date_de_publication` issue times): [`historique-des-indisponibilites-des-moyens-de-production-de-edf-sa-depuis-2015`](https://opendata.edf.fr/data-fair/api/v1/datasets/historique-des-indisponibilites-des-moyens-de-production-de-edf-sa-depuis-2015/lines?size=100)
+  - Recent & live REMIT outage notices (updated live daily, 2025–2026): [`indisponibilites-des-moyens-de-production-edf-sa`](https://opendata.edf.fr/data-fair/api/v1/datasets/indisponibilites-des-moyens-de-production-edf-sa/lines?size=100) · [EDF explanatory note](https://doaat.edf.fr/sites/default/files/doaat-indispo-helpline/Note_explicative_publication_EDF_FR_v0.pdf)
+- **Weather (Causal Archived Runs & Live Forecasts):** Open-Meteo Previous Runs API (`temperature_2m`, `temperature_2m_previous_day1`, `shortwave_radiation`, `precipitation`, `wind_speed_10m` — verified non-null from 2022 through 2026) and live Forecast API. Credit Open-Meteo when using CC BY 4.0 data. [Previous Runs API](https://open-meteo.com/en/docs/previous-runs-api) · [Live Forecast API](https://api.open-meteo.com/v1/forecast?latitude=44.106&longitude=0.845&hourly=temperature_2m&forecast_days=2) · [Access terms](https://open-meteo.com/en/pricing)
+- **River Temperature (Hourly, Hub’Eau):** [`hubeau.eaufrance.fr/api/v1/temperature/chronique`](https://hubeau.eaufrance.fr/api/v1/temperature/chronique) · [Dataset docs](https://www.data.gouv.fr/dataservices/hubeau-temperature-des-cours-deau). Note: published with an OFB lag (no same-day live stream), so coverage depends on station/year:
+  - **Summer 2022 (full multi-basin):** Golfech / Garonne (`05152000` St-Aignan, `05154250` Bourret, `05174000` amont Ariège), Saint-Laurent / Loire (`04051850` Muides-sur-Loire), Rhône tributaries (`06092000` Ain / Bugey, `06580437` Drôme / Cruas, `06115700` Ardèche / Tricastin).
+  - **Summer 2025:** Tricastin / Rhône main stem (`06121500` Rhône à Roquemaure, up to `27.1 °C`), plus tributaries near Cruas/Bugey/Dampierre/Chinon (`06115080`, `06069650`, `04049625`, `04072150`).
+  - **Summer 2026:** Saint-Laurent / Loire main stem (`04051850` Loire à Muides-sur-Loire, hourly through Oct 2026, up to `28.0 °C`), plus tributaries near Bugey/Cruas/Dampierre/Chinon/Civaux (`06069650`, `06117220`, `03057000`, `04072150`, `04096430`).
+- **River Flow `Q` (Historical Daily & Live 5-min, Hub’Eau Hydrométrie):**
+  - Historical daily flow `QmnJ` (L/s ÷ 1000 = m³/s): [`obs_elab`](https://hubeau.eaufrance.fr/api/v2/hydrometrie/obs_elab) — verified stations: Golfech/Garonne (`O614001001` Lamagistère), Bugey/Rhône (`V163002001` Lagnieu), Saint-Alban/Rhône (`V303002001` Ternay), Belleville/Loire (`K408001001` Saint-Satur), Dampierre/Loire (`K418001010` Gien).
+  - Live real-time flow (5-min updates today): [`observations_tr`](https://hubeau.eaufrance.fr/api/v2/hydrometrie/observations_tr?code_entite=O614001001&grandeur_hydro=Q&size=10) (verified live for `O614001001` Garonne and `K408001001` Loire).
+- **Electricity Demand & Generation Mix (National & Regional, ODRE / RTE):**
+  - Consolidated 30-min national & regional series (up to 2024): [`eco2mix-national-cons-def`](https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-cons-def/records?limit=10) · [`eco2mix-regional-cons-def`](https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-cons-def/records?limit=10) · [RTE archives](https://www.rte-france.com/donnees-publications/eco2mix-donnees-temps-reel/telecharger-indicateurs)
+  - Real-time series (recent weeks & live): [`eco2mix-national-tr`](https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-national-tr/records?limit=10) · [`eco2mix-regional-tr`](https://odre.opendatasoft.com/api/explore/v2.1/catalog/datasets/eco2mix-regional-tr/records?limit=10)
+- **Day-Ahead Electricity Prices & Hourly Mix (France EPEX SPOT, Energy-Charts):**
+  - Hourly/15-min Day-Ahead prices (`EUR/MWh`, verified for 2022, 2025, 2026 & live today; cache responses due to low rate limits): [`api.energy-charts.info/price?bzn=FR`](https://api.energy-charts.info/price?bzn=FR&start=2022-07-01&end=2022-07-31)
+  - Hourly generation mix by source (including 2025–2026): [`api.energy-charts.info/public_power?country=fr`](https://api.energy-charts.info/public_power?country=fr&start=2025-07-01&end=2025-07-05)
 
 ## Credentials
 
