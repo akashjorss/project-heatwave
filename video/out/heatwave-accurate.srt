@@ -1,0 +1,124 @@
+1
+00:00:00,900 --> 00:00:01,602
+June 2026.
+
+2
+00:00:01,902 --> 00:00:04,006
+A record heatwave hits France.
+
+3
+00:00:04,306 --> 00:00:11,743
+On the twenty-fourth, the country has its hottest day on record, and more than half of it is on red alert.
+
+4
+00:00:12,043 --> 00:00:17,726
+Rivers warm, and reactors go offline: on the Seine, on the Rhône, on the Garonne.
+
+5
+00:00:19,626 --> 00:00:26,035
+Each of these plants is cooled by a river: it takes water in and gives it back warmer.
+
+6
+00:00:26,335 --> 00:00:32,148
+How much warmer depends on its power, and on how much water the river carries.
+
+7
+00:00:33,848 --> 00:00:39,581
+Downstream of Golfech, on the Garonne, the river must stay under twenty-eight degrees.
+
+8
+00:00:39,881 --> 00:00:44,148
+And the plant may warm it by one and a quarter degrees, at most.
+
+9
+00:00:46,048 --> 00:00:51,277
+At Golfech, unit two stopped three times in five weeks to stay under that limit.
+
+10
+00:00:51,577 --> 00:00:55,237
+During the second stop, the whole site produced nothing.
+
+11
+00:00:57,137 --> 00:00:58,727
+And this is not a one-off.
+
+12
+00:00:59,027 --> 00:01:04,104
+Around Golfech, summers are about two degrees warmer than in the nineteen-eighties.
+
+13
+00:01:06,004 --> 00:01:08,046
+And the cut always comes late.
+
+14
+00:01:08,346 --> 00:01:14,336
+An order takes an hour to start, power comes down over hours, and the river lags behind.
+
+15
+00:01:14,636 --> 00:01:19,196
+Wait until it reads twenty-eight degrees, and you are already late.
+
+16
+00:01:20,896 --> 00:01:22,334
+We're team Heatwave.
+
+17
+00:01:22,634 --> 00:01:30,826
+We forecast French rivers a day or two ahead, so a plant can plan its power cut before the river passes the limit.
+
+18
+00:01:32,726 --> 00:01:40,161
+Timestral forecasts what nobody controls: the river's temperature and flow upstream, national demand, and prices, each with a range.
+
+19
+00:01:40,461 --> 00:01:45,248
+A physics engine works out the temperature downstream, for any power schedule we try.
+
+20
+00:01:47,548 --> 00:01:53,968
+One agent per plant watches its own river: it queries ClickHouse, calls Timestral, and runs the physics.
+
+21
+00:01:54,268 --> 00:01:59,762
+A national coordinator on Mistral Large 4 weighs their reports against demand and prices.
+
+22
+00:02:00,062 --> 00:02:02,469
+A critic looks for what could be wrong.
+
+23
+00:02:02,769 --> 00:02:05,485
+And nothing happens until a person approves.
+
+24
+00:02:07,785 --> 00:02:13,539
+A real replay: Golfech, the eighteenth of July 2022, using only what was known that night.
+
+25
+00:02:13,839 --> 00:02:22,341
+Timestral forecasts the river for two days, and what really happened stayed inside its range for forty-four hours out of forty-eight.
+
+26
+00:02:22,641 --> 00:02:27,244
+Downstream, the daily mean sits right at the limit, a one-in-three risk.
+
+27
+00:02:27,544 --> 00:02:32,019
+The agent holds full power, flags it, and leaves the call to a person.
+
+28
+00:02:34,119 --> 00:02:41,095
+We replay the whole heatwave against a baseline, the same hour a week earlier, and we keep our misses.
+
+29
+00:02:41,395 --> 00:02:47,210
+On Bastille Day, demand fell by up to nine gigawatts, and our first replay missed it.
+
+30
+00:02:47,510 --> 00:02:49,904
+Now the critic checks the calendar.
+
+31
+00:02:51,804 --> 00:02:59,211
+Every forecast and every decision lands in ClickHouse, and every run is traced in Langfuse, step by step, and scored.
+
