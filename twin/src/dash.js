@@ -456,6 +456,7 @@ const shiftWords = (p) => `${p < 0 ? 'lowered' : 'raised'} ${Math.abs(p).toFixed
 
 // ------------------------------------------------------------------ live agent run (real Mistral calls now, traced in Langfuse as they happen)
 const LIVE = { st: { state: 'idle' }, timer: null };
+const LIVE_ON = new URLSearchParams(location.search).has('live'); // live runs are off unless the page is opened with ?live=1
 const LIVE_API = location.protocol.startsWith('http') ? '/api/live' : 'http://127.0.0.1:8777/api/live';
 function liveHtml() {
   const s = LIVE.st, link = s.trace_url || s.session_url;
@@ -498,7 +499,7 @@ function renderOrch(i) {
     <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
     <div class="ost ${env.length || fsh != null ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}${s3b}</span></div>
     <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
-    <div class="orl" id="orLive">${liveHtml()}</div>
+    ${LIVE_ON ? `<div class="orl" id="orLive">${liveHtml()}</div>` : ''}
     <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
   $('orOpen').onclick = () => openAudit(true); wireLive();
 }
@@ -639,7 +640,7 @@ function frame(now) {
   if (q.has('copilot')) { openCopilot(true); if (q.get('copilot').length > 1) ask(q.get('copilot')); }
   $('loading').classList.add('done');
   requestAnimationFrame(frame);
-  livePoll().then(() => { if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000); if (LIVE.st.state === 'offline') LIVE.st = { state: location.protocol.startsWith('http') ? 'idle' : 'offline' }; });
+  if (LIVE_ON) livePoll().then(() => { if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000); if (LIVE.st.state === 'offline') LIVE.st = { state: location.protocol.startsWith('http') ? 'idle' : 'offline' }; });
   if (!DATA) setInterval(loadAll, 7000); // helper outputs appear while the page is open
   window.__dash = { D, S, setView, selectPlant };
 })();
