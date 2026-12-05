@@ -196,7 +196,7 @@ PLANT_REGISTRY: dict[str, PlantDataBinding] = {
             TempStationBinding("06092000", "Ain à St-Maurice-de-Gourdans", "Ain", "tributary_proxy", "2022-01-01", "2026-03-24"),
             TempStationBinding("06800000", "Pisseur à La-Tranclière", "Pisseur", "tributary_proxy", "2022-01-01", "2026-09-10"),
         ),
-        physics_calibrated=False,
+        physics_calibrated=True,
     ),
     "cruas": PlantDataBinding(
         plant_key="cruas",
@@ -211,7 +211,7 @@ PLANT_REGISTRY: dict[str, PlantDataBinding] = {
             TempStationBinding("06580437", "Drôme à Chabrillan", "Drôme", "tributary_proxy", "2022-03-30", "2024-08-03"),
             TempStationBinding("06117220", "Lez à Taulignan", "Lez", "tributary_proxy", "2023-01-24", "2026-10-02"),
         ),
-        physics_calibrated=False,
+        physics_calibrated=True,
     ),
     "dampierre": PlantDataBinding(
         plant_key="dampierre",
@@ -225,7 +225,7 @@ PLANT_REGISTRY: dict[str, PlantDataBinding] = {
         temp_stations=(
             TempStationBinding("04049625", "Bec d'Able à Sully-sur-Loire", "Bec d'Able", "tributary_proxy", "2022-01-01", "2026-09-26"),
         ),
-        physics_calibrated=False,
+        physics_calibrated=True,
     ),
     "belleville": PlantDataBinding(
         plant_key="belleville",
@@ -239,7 +239,21 @@ PLANT_REGISTRY: dict[str, PlantDataBinding] = {
         temp_stations=(
             TempStationBinding("04068550", "Petite Sauldre à Ménétréol", "Petite Sauldre", "tributary_proxy", "2022-01-01", "2026-09-22"),
         ),
-        physics_calibrated=False,
+        physics_calibrated=True,
+    ),
+    "chinon": PlantDataBinding(
+        plant_key="chinon",
+        tier=2,
+        plant_name="CNPE Chinon B",
+        edf_centrale_pattern="chinon",
+        river="Loire",
+        cooling_type="closed_tower",
+        weather_series_key="edf_chinon_b",
+        flow_station_id="K683002001",
+        temp_stations=(
+            TempStationBinding("04072150", "La Roumer à Langeais", "La Roumer", "tributary_proxy", "2022-01-01", "2026-09-30"),
+        ),
+        physics_calibrated=True,
     ),
     "civaux": PlantDataBinding(
         plant_key="civaux",
@@ -253,7 +267,7 @@ PLANT_REGISTRY: dict[str, PlantDataBinding] = {
         temp_stations=(
             TempStationBinding("04096430", "Anglin à Mauvières", "Anglin", "tributary_proxy", "2022-05-17", "2026-09-24"),
         ),
-        physics_calibrated=False,
+        physics_calibrated=True,
     ),
 }
 
@@ -279,25 +293,18 @@ def get_registry_summary() -> dict[str, Any]:
 
 
 def check_french_holidays(as_of_utc: str, horizon_h: int = 48) -> list[dict[str, str]]:
-    """Return any French national public holidays intersecting [as_of_utc, as_of_utc + horizon_h]."""
-    fixed_holidays = {
-        (1, 1): "Jour de l'An",
-        (5, 1): "Fête du Travail",
-        (5, 8): "Victoire 1945",
-        (7, 14): "Fête Nationale (14 Juillet) — chute demande ~8-10 GW",
-        (8, 15): "Assomption (15 Août) — baisse demande estivale",
-        (11, 1): "Toussaint",
-        (11, 11): "Armistice 1918",
-        (12, 25): "Noël",
-    }
+    """Return any French national public holidays (fixed + moveable) intersecting [as_of_utc, +horizon_h]."""
+    from datetime import timedelta
+    from heatwave.rules import PARIS_TZ, french_holiday_name
+
     start_dt = datetime.fromisoformat(as_of_utc.replace("Z", "+00:00"))
     seen: set[str] = set()
     hits: list[dict[str, str]] = []
     for h in range(0, horizon_h + 1, 6):
-        cur = start_dt + __import__("datetime").timedelta(hours=h)
-        key = (cur.month, cur.day)
-        d_s = cur.strftime("%Y-%m-%d")
-        if key in fixed_holidays and d_s not in seen:
+        cur_date = (start_dt + timedelta(hours=h)).astimezone(PARIS_TZ).date()
+        d_s = cur_date.isoformat()
+        name = french_holiday_name(cur_date)
+        if name and d_s not in seen:
             seen.add(d_s)
-            hits.append({"date": d_s, "name": fixed_holidays[key]})
+            hits.append({"date": d_s, "name": name})
     return hits

@@ -1,21 +1,36 @@
 """Deterministic nuclear power plant, river thermal rejection, and market physics engine.
 
 Bridges Timestral upstream probabilistic forecasts (T_up, flow Q, air temp, EPEX SPOT)
-with regulated downstream river temperature (T_down, delta_T) and Day-Ahead vs. Intraday
-market economics. Designed to be called directly as a deterministic tool by Mistral Large 4
-agents so the LLM never hallucinates thermodynamics.
+with regulated downstream river temperature (T_down, delta_T), official ASN 24h daily-mean
+(`moyen`) vs hourly (`max`) rules, PWR discrete P_min/Xenon constraints, and Day-Ahead vs.
+Intraday market economics (including midday solar-trough modulation).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime
 import math
 from typing import Any, Sequence
+from zoneinfo import ZoneInfo
+
+from heatwave.rules import (
+    PARIS_TZ,
+    check_maneuver_sobriety,
+    is_epex_day_ahead,
+    resolve_plant_rules,
+    validate_site_commitment,
+)
 
 
 @dataclass(frozen=True)
 class PlantSpec:
-    """Physical and regulatory parameters for a French river-cooled nuclear power plant."""
+    """Physical and regulatory parameters for a French river-cooled nuclear power plant.
+
+    Note on UI compatibility: `max_downstream_temp_c` is always a finite float (used as a
+    chart reference line by `ui/js/app.js`), while `has_legal_t_down_cap=False` disables
+    downstream-temperature legal breach checks on Loire plants whose ASN decrees only cap ΔT.
+    """
 
     key: str
     name: str
@@ -23,7 +38,7 @@ class PlantSpec:
     cooling_type: str  # "closed_tower" | "open_circuit"
     units: int
     max_power_mw: float
-    min_unit_pct: float  # ~20% Pn per active unit
+    min_unit_pct: float  # ~20% Pn per active unit (24.7% on 1500 MW N4 units)
     max_downstream_temp_c: float
     max_delta_t_c: float
     vigilance_flow_m3s: float
@@ -43,25 +58,36 @@ class PlantSpec:
     lat: float = 0.0
     lon: float = 0.0
     exceptional_max_downstream_c: float | None = None
+    exceptional_max_delta_t_c: float | None = None
     low_flow_delta_t_threshold_m3s: float | None = None
     low_flow_max_delta_t_c: float | None = None
+    low_flow_requires_t_up_below_c: float | None = None
+    has_legal_t_down_cap: bool = True
+    tier: int = 1
+    unit_min_mw: float = 260.0
+    stat_mode: str = "moyen"  # "moyen" (24h daily mean) | "max" (instantaneous hourly)
+    strict_inequality: bool = False  # True for "<" (Golfech, Nogent), False for "<="
+    legal_ref: str = ""
 
     @property
     def min_site_continuous_pct(self) -> float:
         """Lowest stable non-zero site power (%): 1 unit at min technical load, others offline."""
         return round(self.min_unit_pct / max(1, self.units), 1)
 
-    def max_delta_t_for_flow(self, flow_m3s: float) -> float:
+    def max_delta_t_for_flow(self, flow_m3s: float, t_up_c: float | None = None) -> float:
         if (
             self.low_flow_delta_t_threshold_m3s is not None
             and self.low_flow_max_delta_t_c is not None
             and flow_m3s < self.low_flow_delta_t_threshold_m3s
         ):
-            return self.low_flow_max_delta_t_c
+            if self.low_flow_requires_t_up_below_c is None:
+                return self.low_flow_max_delta_t_c
+            if t_up_c is not None and t_up_c < self.low_flow_requires_t_up_below_c:
+                return self.low_flow_max_delta_t_c
         return self.max_delta_t_c
 
 
-# Reference calibrations for the 3 Tier-1 main-river French CNPEs
+# Calibrated specs for Tier-1 (main-river) + Tier-2 (tributary-proxy) French river CNPEs (ADR-D3)
 PLANTS: dict[str, PlantSpec] = {
     "golfech": PlantSpec(
         key="golfech",
@@ -70,7 +96,7 @@ PLANTS: dict[str, PlantSpec] = {
         cooling_type="closed_tower",
         units=2,
         max_power_mw=2620.0,  # 2 x 1310 MW (P'4)
-        min_unit_pct=20.0,
+        min_unit_pct=19.8,
         max_downstream_temp_c=28.0,
         max_delta_t_c=1.25,
         vigilance_flow_m3s=85.0,
@@ -80,7 +106,14 @@ PLANTS: dict[str, PlantSpec] = {
         flow_station_id="O614001001",
         lat=44.106,
         lon=0.845,
-        exceptional_max_downstream_c=29.0,
+        exceptional_max_downstream_c=30.0,  # Official Arrêté 18/09/2006 CCE limit
+        exceptional_max_delta_t_c=1.25,
+        has_legal_t_down_cap=True,
+        tier=1,
+        unit_min_mw=260.0,
+        stat_mode="moyen",
+        strict_inequality=True,
+        legal_ref="Arrêté ministériel du 18 septembre 2006",
     ),
     "saint_laurent": PlantSpec(
         key="saint_laurent",
@@ -89,17 +122,27 @@ PLANTS: dict[str, PlantSpec] = {
         cooling_type="closed_tower",
         units=2,
         max_power_mw=1830.0,  # 2 x 915 MW (CP2)
-        min_unit_pct=20.0,
-        max_downstream_temp_c=28.0,
+        min_unit_pct=19.7,
+        max_downstream_temp_c=28.0,  # Chart reference line only; Loire has no legal T_aval cap
         max_delta_t_c=1.0,
-        vigilance_flow_m3s=80.0,
+        vigilance_flow_m3s=100.0,
         thermal_coeff_k=0.035,
         min_flow_clamp_m3s=30.0,
         temp_station_id="04051850",
         flow_station_id="K435001010",
         lat=47.720,
         lon=1.577,
-        exceptional_max_downstream_c=29.0,
+        exceptional_max_downstream_c=None,
+        exceptional_max_delta_t_c=None,
+        low_flow_delta_t_threshold_m3s=100.0,
+        low_flow_max_delta_t_c=1.5,
+        low_flow_requires_t_up_below_c=15.0,
+        has_legal_t_down_cap=False,  # ASN 2015-DC-0498 regulates ΔT <= 1.0 C daily mean only
+        tier=1,
+        unit_min_mw=180.0,
+        stat_mode="moyen",
+        strict_inequality=False,
+        legal_ref="Arrêté du 19 mars 2015 / Décision ASN n° 2015-DC-0498",
     ),
     "tricastin": PlantSpec(
         key="tricastin",
@@ -107,21 +150,183 @@ PLANTS: dict[str, PlantSpec] = {
         river="Rhône (Canal de Donzère-Mondragon)",
         cooling_type="open_circuit",
         units=4,
-        max_power_mw=3660.0,  # 4 x 915 MW (CP1)
-        min_unit_pct=20.0,
+        max_power_mw=3753.0,  # 915 + 947 + 944 + 947 MW (EDF catalog)
+        min_unit_pct=19.2,
         max_downstream_temp_c=28.0,
         max_delta_t_c=4.0,  # Official EDF rule: <= 4 C if Q >= 480 m3/s
         vigilance_flow_m3s=480.0,
-        thermal_coeff_k=0.42,  # Open-circuit direct condenser rejection (calibrated for Rhône canal)
+        thermal_coeff_k=0.42,  # Open-circuit direct condenser rejection
         min_flow_clamp_m3s=250.0,
-        tower_air_penalty_per_c=0.0,  # Open circuit: no evaporative cooling tower air-temp penalty
+        tower_air_penalty_per_c=0.0,
         temp_station_id="06121500",
         flow_station_id="V453001002",
         lat=44.329,
         lon=4.732,
         exceptional_max_downstream_c=29.0,
+        exceptional_max_delta_t_c=3.0,
         low_flow_delta_t_threshold_m3s=480.0,
         low_flow_max_delta_t_c=6.0,  # Official EDF rule: <= 6 C if Q < 480 m3/s
+        has_legal_t_down_cap=True,
+        tier=1,
+        unit_min_mw=180.0,
+        stat_mode="moyen",
+        strict_inequality=False,
+        legal_ref="Arrêté du 8 juillet 2008 / Décision ASN n° 2008-DC-0102 modifiée 2023-DC-00762",
+    ),
+    # Tier-2 river-cooled CNPEs (tributary temperature proxies; ADR-D3)
+    "bugey": PlantSpec(
+        key="bugey",
+        name="CNPE Bugey",
+        river="Rhône",
+        cooling_type="open_circuit",
+        units=4,
+        max_power_mw=3580.0,  # 2 x 910 (open) + 2 x 880 (closed towers)
+        min_unit_pct=20.1,
+        max_downstream_temp_c=26.0,  # Summer May 1-Sep 15: <= 26 C (winter <= 24 C)
+        max_delta_t_c=5.0,
+        vigilance_flow_m3s=300.0,
+        thermal_coeff_k=0.22,  # Mixed open/closed fleet average
+        min_flow_clamp_m3s=150.0,
+        tower_air_penalty_per_c=0.006,
+        temp_station_id="06800000",
+        flow_station_id="V163002002",
+        lat=45.798,
+        lon=5.271,
+        exceptional_max_downstream_c=27.0,
+        exceptional_max_delta_t_c=1.0,
+        has_legal_t_down_cap=True,
+        tier=2,
+        unit_min_mw=180.0,
+        stat_mode="moyen",
+        legal_ref="Arrêté du 22 septembre 2022 / Décision ASN n° 2022-DC-0727",
+    ),
+    "cruas": PlantSpec(
+        key="cruas",
+        name="CNPE Cruas-Meysse",
+        river="Rhône",
+        cooling_type="closed_tower",
+        units=4,
+        max_power_mw=3660.0,  # 4 x 915 MW
+        min_unit_pct=19.7,
+        max_downstream_temp_c=28.0,
+        max_delta_t_c=1.0,
+        vigilance_flow_m3s=400.0,
+        thermal_coeff_k=0.032,
+        min_flow_clamp_m3s=180.0,
+        temp_station_id="06594900",
+        flow_station_id="V401001002",
+        lat=44.633,
+        lon=4.756,
+        exceptional_max_downstream_c=29.0,
+        exceptional_max_delta_t_c=1.0,
+        has_legal_t_down_cap=True,
+        tier=2,
+        unit_min_mw=180.0,
+        stat_mode="moyen",
+        legal_ref="Arrêté du 28 avril 2016 / Décision ASN n° 2016-DC-0548",
+    ),
+    "belleville": PlantSpec(
+        key="belleville",
+        name="CNPE Belleville",
+        river="Loire",
+        cooling_type="closed_tower",
+        units=2,
+        max_power_mw=2620.0,  # 2 x 1310 MW
+        min_unit_pct=19.8,
+        max_downstream_temp_c=28.0,  # Reference only; Loire ΔT-bound
+        max_delta_t_c=1.0,
+        vigilance_flow_m3s=100.0,
+        thermal_coeff_k=0.033,
+        min_flow_clamp_m3s=30.0,
+        temp_station_id="04068550",
+        flow_station_id="K408001001",
+        lat=47.509,
+        lon=2.876,
+        low_flow_delta_t_threshold_m3s=100.0,
+        low_flow_max_delta_t_c=1.5,
+        low_flow_requires_t_up_below_c=15.0,
+        has_legal_t_down_cap=False,
+        tier=2,
+        unit_min_mw=260.0,
+        stat_mode="moyen",
+        legal_ref="Arrêté du 4 mars 2014 / Décision ASN n° 2014-DC-0414",
+    ),
+    "dampierre": PlantSpec(
+        key="dampierre",
+        name="CNPE Dampierre-en-Burly",
+        river="Loire",
+        cooling_type="closed_tower",
+        units=4,
+        max_power_mw=3624.0,  # 890 + 922 + 922 + 890 MW
+        min_unit_pct=19.9,
+        max_downstream_temp_c=28.0,  # Reference only; Loire ΔT-bound
+        max_delta_t_c=1.0,
+        vigilance_flow_m3s=100.0,
+        thermal_coeff_k=0.032,
+        min_flow_clamp_m3s=30.0,
+        temp_station_id="04049625",
+        flow_station_id="K418001010",
+        lat=47.733,
+        lon=2.517,
+        low_flow_delta_t_threshold_m3s=100.0,
+        low_flow_max_delta_t_c=1.5,
+        low_flow_requires_t_up_below_c=15.0,
+        has_legal_t_down_cap=False,
+        tier=2,
+        unit_min_mw=180.0,
+        stat_mode="moyen",
+        legal_ref="Arrêté du 16 août 2022 / Décision ASN n° 2022-DC-0732",
+    ),
+    "chinon": PlantSpec(
+        key="chinon",
+        name="CNPE Chinon B",
+        river="Loire",
+        cooling_type="closed_tower",
+        units=4,
+        max_power_mw=3620.0,  # 4 x 905 MW
+        min_unit_pct=19.9,
+        max_downstream_temp_c=28.0,  # Reference only; Loire ΔT-bound
+        max_delta_t_c=1.0,
+        vigilance_flow_m3s=100.0,
+        thermal_coeff_k=0.032,
+        min_flow_clamp_m3s=35.0,
+        temp_station_id="04072150",
+        flow_station_id="K683002001",
+        lat=47.231,
+        lon=0.171,
+        low_flow_delta_t_threshold_m3s=100.0,
+        low_flow_max_delta_t_c=1.5,
+        low_flow_requires_t_up_below_c=15.0,
+        has_legal_t_down_cap=False,
+        tier=2,
+        unit_min_mw=180.0,
+        stat_mode="moyen",
+        legal_ref="Arrêté du 27 novembre 2015 / Décision ASN n° 2015-DC-0527",
+    ),
+    "civaux": PlantSpec(
+        key="civaux",
+        name="CNPE Civaux",
+        river="Vienne",
+        cooling_type="closed_tower",
+        units=2,
+        max_power_mw=2990.0,  # 2 x 1495 MW (N4)
+        min_unit_pct=24.7,  # 370 / 1495 MW official EDF P_min
+        max_downstream_temp_c=25.0,  # T_amont < 25: T_aval <= 25, ΔT <= 2; >= 25: ΔT <= 0
+        max_delta_t_c=2.0,
+        vigilance_flow_m3s=35.0,
+        thermal_coeff_k=0.028,
+        min_flow_clamp_m3s=15.0,
+        temp_station_id="04096430",
+        flow_station_id="L140061001",
+        lat=46.457,
+        lon=0.653,
+        exceptional_max_downstream_c=28.0,
+        exceptional_max_delta_t_c=1.0,
+        has_legal_t_down_cap=True,
+        tier=2,
+        unit_min_mw=370.0,
+        stat_mode="moyen",
+        legal_ref="Arrêté du 23 juin 2009 / Décision ASN n° 2009-DC-0139",
     ),
 }
 
@@ -176,6 +381,10 @@ class TrajectoryPoint:
     delta_t_q90: float
     breach_q50: bool
     breach_q90: bool
+    t_down_24h_q50: float = 0.0
+    t_down_24h_q90: float = 0.0
+    delta_t_24h_q90: float = 0.0
+    hourly_vigilance_q90: bool = False
 
 
 @dataclass
@@ -198,6 +407,12 @@ class ScheduleEvaluation:
     intraday_penalty_eur: float
     total_cost_eur: float
     trajectory: list[TrajectoryPoint] = field(default_factory=list)
+    max_hourly_t_down_q90: float = 0.0
+    cce_breach_q50: bool = False
+    cce_breach_q90: bool = False
+    xenon_lockout_triggered: bool = False
+    schedule_type: str = "FLAT_DAY_AHEAD"
+    legal_ref: str = ""
 
     def to_summary_dict(self) -> dict[str, Any]:
         return {
@@ -205,17 +420,23 @@ class ScheduleEvaluation:
             "power_pct": self.power_pct,
             "lead_hours": self.lead_hours,
             "is_day_ahead": self.is_day_ahead,
+            "schedule_type": self.schedule_type,
             "max_t_down_q50_c": round(self.max_t_down_q50, 2),
             "max_t_down_q90_c": round(self.max_t_down_q90, 2),
+            "max_hourly_t_down_q90_c": round(self.max_hourly_t_down_q90, 2),
             "max_delta_t_q90_c": round(self.max_dt_q90, 2),
             "peak_step_h": self.peak_step,
             "first_risk_step_h": self.first_risk_step,
             "asn_risk_pct": self.risk_pct,
+            "cce_breach_q50": self.cce_breach_q50,
+            "cce_breach_q90": self.cce_breach_q90,
+            "xenon_lockout_triggered": self.xenon_lockout_triggered,
             "total_elec_mwh": round(self.total_elec_mwh, 1),
             "lost_mwh": round(self.lost_mwh, 1),
             "lost_revenue_eur": round(self.lost_revenue_eur, 0),
             "intraday_penalty_eur": round(self.intraday_penalty_eur, 0),
             "total_cost_eur": round(self.total_cost_eur, 0),
+            "legal_ref": self.legal_ref,
         }
 
 
@@ -276,6 +497,21 @@ def merge_order_into_schedule(
     return kept
 
 
+def _exceeds(val: float, limit: float, strict: bool) -> bool:
+    return (val >= limit) if strict else (val > limit)
+
+
+def _step_is_day_ahead(
+    order: PowerOrder,
+    step_ts: str | None,
+    as_of_utc: datetime | str | None,
+    plant: PlantSpec,
+) -> bool:
+    if as_of_utc is not None and step_ts is not None:
+        return is_epex_day_ahead(as_of_utc, step_ts)
+    return order.lead_hours >= plant.day_ahead_notice_h
+
+
 def evaluate_scheduled_plan(
     cur_idx: int,
     forecast: Sequence[ForecastStep],
@@ -288,51 +524,58 @@ def evaluate_scheduled_plan(
     label: str = "Schedule",
     power_pct: float | None = None,
     lead_hours: int = 0,
+    available_mw_override: float | None = None,
+    as_of_utc: datetime | str | None = None,
+    schedule_type: str | None = None,
 ) -> ScheduleEvaluation:
-    """Roll out reactor dynamics, downstream T_down cones, ASN risk, and market costs."""
+    """Roll out reactor dynamics, 24h daily-mean & hourly T_down cones, ASN/CCE risk, and EUR costs."""
     sorted_orders = sorted((o for o in orders if o.exec_h >= cur_idx), key=lambda o: o.exec_h)
 
-    p_elec = cur_elec_pct
-    p_therm = cur_therm_pct
-    delay_rem = cur_delay_h
-    active_target = cur_target_pct
-    intraday_debt_h = 0
-    committed_pct = cur_target_pct
-    intraday_pen_eur = 0.0
+    remit_cap_pct = 100.0
+    if available_mw_override is not None and plant.max_power_mw > 0:
+        remit_cap_pct = max(0.0, min(100.0, 100.0 * available_mw_override / plant.max_power_mw))
 
-    # Apply immediate order at cur_idx if present
+    p_elec = min(cur_elec_pct, remit_cap_pct)
+    p_therm = min(cur_therm_pct, remit_cap_pct)
+    delay_rem = cur_delay_h
+    active_target = min(cur_target_pct, remit_cap_pct)
+    intraday_debt_h = 0
+    committed_pct = active_target
+    intraday_pen_eur = 0.0
+    any_order_day_ahead = lead_hours >= plant.day_ahead_notice_h
+
+    first_ts = forecast[0].timestamp if forecast else None
     for o in sorted_orders:
         if o.exec_h == cur_idx:
-            if o.target_pct < active_target and o.lead_hours < plant.day_ahead_notice_h:
+            is_da = _step_is_day_ahead(o, first_ts, as_of_utc, plant)
+            any_order_day_ahead = is_da
+            if o.target_pct < active_target and not is_da:
                 committed_pct = max(committed_pct, active_target)
-                intraday_debt_h = max(intraday_debt_h, plant.day_ahead_notice_h - o.lead_hours)
+                intraday_debt_h = max(intraday_debt_h, max(1, plant.day_ahead_notice_h - o.lead_hours))
             if o.target_pct != active_target:
                 delay_rem = plant.dispatch_delay_h
-            active_target = o.target_pct
+            active_target = min(o.target_pct, remit_cap_pct)
 
-    traj: list[TrajectoryPoint] = []
-    max_t_down_q50 = 0.0
-    max_t_down_q90 = 0.0
-    max_dt_q90 = 0.0
-    peak_step = 1
-    first_risk_step: int | None = None
-    max_step_prob = 0.0
+    # First pass: simulate hourly electrical, thermal, and river trajectories
+    raw_steps: list[dict[str, Any]] = []
     total_elec_mwh = 0.0
     max_avail_mwh = 0.0
     lost_revenue_eur = 0.0
 
     for f in forecast:
         sim_h = cur_idx + f.step
-        cap = compute_carnot_max_pct(f.temp_q50, f.air_temp_c)
+        cap = min(compute_carnot_max_pct(f.temp_q50, f.air_temp_c), remit_cap_pct)
 
         for o in sorted_orders:
             if o.exec_h == sim_h:
-                if o.target_pct < active_target and o.lead_hours < plant.day_ahead_notice_h:
+                is_da = _step_is_day_ahead(o, f.timestamp, as_of_utc, plant)
+                any_order_day_ahead = is_da
+                if o.target_pct < active_target and not is_da:
                     committed_pct = min(cap, active_target)
-                    intraday_debt_h = max(intraday_debt_h, plant.day_ahead_notice_h - o.lead_hours)
+                    intraday_debt_h = max(intraday_debt_h, max(1, plant.day_ahead_notice_h - o.lead_hours))
                 if o.target_pct != active_target:
                     delay_rem = plant.dispatch_delay_h
-                active_target = o.target_pct
+                active_target = min(o.target_pct, remit_cap_pct)
 
         p_elec, p_therm, delay_rem = step_reactor_dynamics(
             p_elec, p_therm, active_target, delay_rem, cap, plant
@@ -343,36 +586,12 @@ def evaluate_scheduled_plan(
             shortfall_mw = (max(0.0, min(committed_pct, cap) - p_elec) / 100.0) * plant.max_power_mw
             intraday_pen_eur += shortfall_mw * f.price_q50 * plant.intraday_imbalance_factor
 
-        # Median downstream temperature (T_up_q50 + delta_T at Q_q50)
         dt_q50 = compute_delta_t(p_therm, f.flow_q50, f.air_temp_c, plant)
         t_down_q50 = f.temp_q50 + dt_q50
 
-        # Conservative tail downstream temperature (T_up_q90 + delta_T at Q_q10)
+        # Conservative tail coupling: high T_up (q90) + low river flow Q (q10)
         dt_q90 = compute_delta_t(p_therm, f.flow_q10, f.air_temp_c, plant)
         t_down_q90 = f.temp_q90 + dt_q90
-
-        dt_limit = plant.max_delta_t_for_flow(f.flow_q10)
-        breach_q50 = (t_down_q50 > plant.max_downstream_temp_c) or (dt_q50 > dt_limit)
-        breach_q90 = (t_down_q90 > plant.max_downstream_temp_c) or (dt_q90 > dt_limit)
-
-        if t_down_q90 > max_t_down_q90:
-            max_t_down_q90 = t_down_q90
-            peak_step = f.step
-        max_t_down_q50 = max(max_t_down_q50, t_down_q50)
-        max_dt_q90 = max(max_dt_q90, dt_q90)
-
-        # Calibrated Gaussian-tail breach probability estimate from (q50, q90)
-        sigma_t = max(0.08, (t_down_q90 - t_down_q50) / 1.28155)
-        z_temp = (plant.max_downstream_temp_c - t_down_q50) / sigma_t
-        p_temp = 0.5 * math.erfc(z_temp / math.sqrt(2.0))
-        sigma_dt = max(0.03, (dt_q90 - dt_q50) / 1.28155)
-        z_dt = (dt_limit - dt_q50) / sigma_dt
-        p_dt = 0.5 * math.erfc(z_dt / math.sqrt(2.0))
-        step_prob = max(p_temp, p_dt)
-
-        if step_prob >= 0.30 and first_risk_step is None:
-            first_risk_step = f.step
-        max_step_prob = max(max_step_prob, step_prob)
 
         cap_mw = (cap / 100.0) * plant.max_power_mw
         prod_mw = (p_elec / 100.0) * plant.max_power_mw
@@ -380,32 +599,166 @@ def evaluate_scheduled_plan(
         max_avail_mwh += cap_mw
         lost_revenue_eur += max(0.0, cap_mw - prod_mw) * f.price_q50
 
+        raw_steps.append(
+            {
+                "f": f,
+                "sim_h": sim_h,
+                "p_elec": p_elec,
+                "p_therm": p_therm,
+                "cap": cap,
+                "active_target": active_target,
+                "dt_q50": dt_q50,
+                "t_down_q50": t_down_q50,
+                "dt_q90": dt_q90,
+                "t_down_q90": t_down_q90,
+            }
+        )
+
+    # Second pass: evaluate legal compliance (24h rolling/horizon mean for `moyen`, hourly for `max`)
+    n_steps = len(raw_steps)
+    win = min(24, max(1, n_steps))
+    traj: list[TrajectoryPoint] = []
+    max_t_down_q50 = 0.0
+    max_t_down_q90 = 0.0
+    max_hourly_t_down_q90 = 0.0
+    max_dt_q90 = 0.0
+    peak_step = 1
+    first_risk_step: int | None = None
+    max_step_prob = 0.0
+    cce_breach_q50 = False
+    cce_breach_q90 = False
+
+    for idx, row in enumerate(raw_steps):
+        f = row["f"]
+        # Trailing window up to 24h (anchored to full horizon when <24h, sliding 24h when >=24h)
+        if n_steps <= 24:
+            w_slice = raw_steps
+        else:
+            lo = max(0, idx - win + 1)
+            w_slice = raw_steps[lo : idx + 1] if (idx + 1) >= win else raw_steps[:win]
+
+        t_down_24h_q50 = sum(x["t_down_q50"] for x in w_slice) / len(w_slice)
+        t_down_24h_q90 = sum(x["t_down_q90"] for x in w_slice) / len(w_slice)
+        dt_24h_q50 = sum(x["dt_q50"] for x in w_slice) / len(w_slice)
+        dt_24h_q90 = sum(x["dt_q90"] for x in w_slice) / len(w_slice)
+
+        # Resolve official ASN rules dynamically when timestamp is available
+        norm_t_limit: float | None = plant.max_downstream_temp_c if plant.has_legal_t_down_cap else None
+        norm_dt_limit: float = plant.max_delta_t_for_flow(f.flow_q10, f.temp_q50)
+        norm_strict = plant.strict_inequality
+        cce_t_limit = plant.exceptional_max_downstream_c
+        cce_dt_limit = plant.exceptional_max_delta_t_c
+
+        if f.timestamp is not None:
+            try:
+                resolved = resolve_plant_rules(plant.key, f.timestamp, t_up_c=f.temp_q50, flow_m3s=f.flow_q10)
+                norm_t_limit = resolved.normal.max_t_down.value if resolved.normal.max_t_down else None
+                if resolved.normal.max_delta_t is not None:
+                    norm_dt_limit = resolved.normal.max_delta_t.value
+                    norm_strict = resolved.normal.max_delta_t.op == "<"
+                if resolved.cce is not None:
+                    cce_t_limit = resolved.cce.max_t_down.value if resolved.cce.max_t_down else None
+                    eff_cce_dt = resolved.effective_cce_max_delta_t
+                    cce_dt_limit = eff_cce_dt.value if eff_cce_dt else None
+                else:
+                    cce_t_limit = None
+                    cce_dt_limit = None
+            except ValueError:
+                pass
+
+        # Choose regulated metric: 24h mean for `moyen` river plants vs 1h instantaneous for `max`
+        eval_t_q50 = t_down_24h_q50 if plant.stat_mode == "moyen" else row["t_down_q50"]
+        eval_t_q90 = t_down_24h_q90 if plant.stat_mode == "moyen" else row["t_down_q90"]
+        eval_dt_q50 = dt_24h_q50 if plant.stat_mode == "moyen" else row["dt_q50"]
+        eval_dt_q90 = dt_24h_q90 if plant.stat_mode == "moyen" else row["dt_q90"]
+
+        t_breach_q50 = norm_t_limit is not None and _exceeds(eval_t_q50, norm_t_limit, norm_strict)
+        t_breach_q90 = norm_t_limit is not None and _exceeds(eval_t_q90, norm_t_limit, norm_strict)
+        dt_breach_q50 = _exceeds(eval_dt_q50, norm_dt_limit, norm_strict)
+        dt_breach_q90 = _exceeds(eval_dt_q90, norm_dt_limit, norm_strict)
+
+        breach_q50 = t_breach_q50 or dt_breach_q50
+        breach_q90 = t_breach_q90 or dt_breach_q90
+
+        hourly_vig = (
+            (norm_t_limit is not None and _exceeds(row["t_down_q90"], norm_t_limit, norm_strict))
+            or _exceeds(row["dt_q90"], norm_dt_limit, norm_strict)
+        )
+
+        # Evaluate CCE regime in parallel
+        if cce_t_limit is not None or cce_dt_limit is not None:
+            if (cce_t_limit is not None and eval_t_q50 > cce_t_limit) or (
+                cce_dt_limit is not None and eval_dt_q50 > cce_dt_limit
+            ):
+                cce_breach_q50 = True
+            if (cce_t_limit is not None and eval_t_q90 > cce_t_limit) or (
+                cce_dt_limit is not None and eval_dt_q90 > cce_dt_limit
+            ):
+                cce_breach_q90 = True
+        else:
+            # No CCE rule exists (e.g. Loire) -> CCE cannot relax normal breach
+            cce_breach_q50 = cce_breach_q50 or breach_q50
+            cce_breach_q90 = cce_breach_q90 or breach_q90
+
+        if eval_t_q90 > max_t_down_q90:
+            max_t_down_q90 = eval_t_q90
+            peak_step = f.step
+        max_t_down_q50 = max(max_t_down_q50, eval_t_q50)
+        max_hourly_t_down_q90 = max(max_hourly_t_down_q90, row["t_down_q90"])
+        max_dt_q90 = max(max_dt_q90, eval_dt_q90)
+
+        # Calibrated Gaussian-tail breach probability estimate from (q50, q90)
+        if norm_t_limit is not None:
+            sigma_t = max(0.08, (eval_t_q90 - eval_t_q50) / 1.28155)
+            z_temp = (norm_t_limit - eval_t_q50) / sigma_t
+            p_temp = 0.5 * math.erfc(z_temp / math.sqrt(2.0))
+        else:
+            p_temp = 0.0
+        sigma_dt = max(0.03, (eval_dt_q90 - eval_dt_q50) / 1.28155)
+        z_dt = (norm_dt_limit - eval_dt_q50) / sigma_dt
+        p_dt = 0.5 * math.erfc(z_dt / math.sqrt(2.0))
+        step_prob = max(p_temp, p_dt)
+
+        # For `moyen` horizons, flag first_risk_step on earliest hourly vigilance or 24h risk
+        if (step_prob >= 0.30 or (breach_q90 and hourly_vig)) and first_risk_step is None:
+            first_risk_step = f.step
+        max_step_prob = max(max_step_prob, step_prob)
+
         traj.append(
             TrajectoryPoint(
                 step=f.step,
-                h=sim_h,
-                p_elec_pct=round(p_elec, 2),
-                p_therm_pct=round(p_therm, 2),
-                max_cap_pct=cap,
-                active_target_pct=active_target,
-                t_down_q50=round(t_down_q50, 2),
-                t_down_q90=round(t_down_q90, 2),
-                delta_t_q50=round(dt_q50, 2),
-                delta_t_q90=round(dt_q90, 2),
+                h=row["sim_h"],
+                p_elec_pct=round(row["p_elec"], 2),
+                p_therm_pct=round(row["p_therm"], 2),
+                max_cap_pct=row["cap"],
+                active_target_pct=row["active_target"],
+                t_down_q50=round(row["t_down_q50"], 2),
+                t_down_q90=round(row["t_down_q90"], 2),
+                delta_t_q50=round(row["dt_q50"], 2),
+                delta_t_q90=round(row["dt_q90"], 2),
                 breach_q50=breach_q50,
                 breach_q90=breach_q90,
+                t_down_24h_q50=round(t_down_24h_q50, 2),
+                t_down_24h_q90=round(t_down_24h_q90, 2),
+                delta_t_24h_q90=round(dt_24h_q90, 2),
+                hourly_vigilance_q90=hourly_vig,
             )
         )
 
     risk_pct = int(round(min(99.0, max(1.0, max_step_prob * 100.0))))
     lost_mwh = max(0.0, max_avail_mwh - total_elec_mwh)
     eff_power_pct = active_target if power_pct is None else power_pct
+    eff_avail_mw = (remit_cap_pct / 100.0) * plant.max_power_mw
+    comm = validate_site_commitment(plant.key, (eff_power_pct / 100.0) * plant.max_power_mw, eff_avail_mw)
+    eff_sched_type = schedule_type or (
+        "FLAT_DAY_AHEAD" if any_order_day_ahead else "INTRADAY"
+    )
 
     return ScheduleEvaluation(
         label=label,
         power_pct=eff_power_pct,
         lead_hours=lead_hours,
-        is_day_ahead=(lead_hours >= plant.day_ahead_notice_h),
+        is_day_ahead=any_order_day_ahead,
         max_t_down_q50=max_t_down_q50,
         max_t_down_q90=max_t_down_q90,
         max_dt_q90=max_dt_q90,
@@ -418,7 +771,54 @@ def evaluate_scheduled_plan(
         intraday_penalty_eur=intraday_pen_eur,
         total_cost_eur=lost_revenue_eur + intraday_pen_eur,
         trajectory=traj,
+        max_hourly_t_down_q90=max_hourly_t_down_q90,
+        cce_breach_q50=cce_breach_q50,
+        cce_breach_q90=cce_breach_q90,
+        xenon_lockout_triggered=bool(comm["triggers_xenon_lockout"]),
+        schedule_type=eff_sched_type,
+        legal_ref=plant.legal_ref,
     )
+
+
+def _build_solar_trough_orders(
+    cur_idx: int,
+    forecast: Sequence[ForecastStep],
+    trough_pct: float,
+    peak_pct: float,
+    lead_h: int = 0,
+) -> list[PowerOrder] | None:
+    """Build a 2-order solar-trough schedule: deeper cut through low-EPEX hours, IPG ramp back for peak."""
+    if len(forecast) < 12:
+        return None
+
+    # Identify peak evening window (highest 4h contiguous EPEX block after hour 10)
+    peak_win = 4
+    best_peak_i = max(10, len(forecast) - peak_win)
+    best_peak_avg = -1e9
+    for i in range(max(6, lead_h + 2), len(forecast) - peak_win + 1):
+        avg_p = sum(forecast[j].price_q50 for j in range(i, i + peak_win)) / peak_win
+        if avg_p > best_peak_avg:
+            best_peak_avg = avg_p
+            best_peak_i = i
+
+    trough_slice = forecast[lead_h:best_peak_i]
+    if len(trough_slice) < 4:
+        return None
+    avg_trough_p = sum(f.price_q50 for f in trough_slice) / len(trough_slice)
+    if (best_peak_avg - avg_trough_p) < 40.0:
+        return None
+
+    trough_start_h = cur_idx + lead_h
+    # Start IPG ramp-up (+6.5%/h) early enough before the evening peak
+    ramp_h = max(2, int(math.ceil(max(0.0, peak_pct - trough_pct) / 6.5)))
+    ramp_back_h = cur_idx + max(lead_h + 4, best_peak_i - min(ramp_h, 4))
+    if ramp_back_h >= cur_idx + len(forecast) - 1:
+        return None
+
+    return [
+        PowerOrder(exec_h=trough_start_h, target_pct=trough_pct, booked_at_h=cur_idx, source="SolarTrough"),
+        PowerOrder(exec_h=ramp_back_h, target_pct=peak_pct, booked_at_h=cur_idx, source="SolarTrough"),
+    ]
 
 
 def find_optimal_schedule(
@@ -431,36 +831,61 @@ def find_optimal_schedule(
     scheduled_orders: Sequence[PowerOrder],
     plant: PlantSpec,
     max_acceptable_risk_pct: int = 22,
+    available_mw_override: float | None = None,
+    as_of_utc: datetime | str | None = None,
 ) -> dict[str, Any]:
-    """Evaluate current plan and search continuous optimal Day-Ahead vs Intraday schedules.
-
-    Returns a structured dict designed to be consumed directly by Mistral Large 4 agents
-    (Orchestrator, Critic, Drafter) so every recommendation is backed by exact physics.
-    """
+    """Evaluate current plan and search continuous Day-Ahead, Solar-Trough, and Intraday schedules."""
     active_orders = [o for o in scheduled_orders if o.exec_h >= cur_idx]
     end_plan_target = active_orders[-1].target_pct if active_orders else cur_target_pct
+    existing_exec_hours = [o.exec_h for o in scheduled_orders]
 
     eval_current = evaluate_scheduled_plan(
-        cur_idx, forecast, cur_elec_pct, cur_therm_pct, cur_delay_h, cur_target_pct,
-        active_orders, plant, label="Current schedule", power_pct=cur_target_pct, lead_hours=0,
+        cur_idx,
+        forecast,
+        cur_elec_pct,
+        cur_therm_pct,
+        cur_delay_h,
+        cur_target_pct,
+        active_orders,
+        plant,
+        label="Current schedule",
+        power_pct=cur_target_pct,
+        lead_hours=0,
+        available_mw_override=available_mw_override,
+        as_of_utc=as_of_utc,
+        schedule_type="HOLD",
     )
 
     mode = "NOMINAL"
     recommended = eval_current
     candidates: list[ScheduleEvaluation] = [eval_current]
     requires_hitl = False
+    sobriety_note = "Maneuver sobriety satisfied."
 
     if eval_current.risk_pct >= 38 and eval_current.first_risk_step is not None:
-        # 4h physical lead (1h dispatch + ~2h REP ramp + thermal lag)
         ideal_lead = max(0, min(30, eval_current.first_risk_step - 4))
+        ok_sobriety, sobriety_note = check_maneuver_sobriety(
+            existing_exec_hours, cur_idx + ideal_lead, eval_current.risk_pct
+        )
         tag = f"H+{ideal_lead}h ({'Day-Ahead' if ideal_lead >= plant.day_ahead_notice_h else 'Intraday'})"
 
-        def make_plan(pct: float, lead: int, lbl: str) -> ScheduleEvaluation:
+        def make_plan(pct: float, lead: int, lbl: str, stype: str | None = None) -> ScheduleEvaluation:
             ord_new = PowerOrder(exec_h=cur_idx + lead, target_pct=pct, booked_at_h=cur_idx, source="Optimizer")
             return evaluate_scheduled_plan(
-                cur_idx, forecast, cur_elec_pct, cur_therm_pct, cur_delay_h, cur_target_pct,
+                cur_idx,
+                forecast,
+                cur_elec_pct,
+                cur_therm_pct,
+                cur_delay_h,
+                cur_target_pct,
                 merge_order_into_schedule(active_orders, ord_new),
-                plant, label=lbl, power_pct=pct, lead_hours=lead,
+                plant,
+                label=lbl,
+                power_pct=pct,
+                lead_hours=lead,
+                available_mw_override=available_mw_override,
+                as_of_utc=as_of_utc,
+                schedule_type=stype,
             )
 
         min_cont = int(math.ceil(plant.min_site_continuous_pct))
@@ -483,14 +908,60 @@ def find_optimal_schedule(
         median_p = min(100.0, opt_p + 12.0)
         safer_p = max(0.0, opt_p - 10.0) if opt_p >= min_cont + 10 else 0.0
 
-        p_median = make_plan(median_p, ideal_lead, f"{int(median_p)}% at {tag} (q50-oriented)") if median_p > opt_p else eval_current
+        p_median = (
+            make_plan(median_p, ideal_lead, f"{int(median_p)}% at {tag} (q50-oriented)")
+            if median_p > opt_p
+            else eval_current
+        )
         p_safer = make_plan(safer_p, ideal_lead, f"{int(safer_p)}% at {tag} (conservative)")
-        p_immediate = make_plan(opt_p, 0, f"{int(opt_p)}% immediate (Intraday)")
+        p_immediate = make_plan(opt_p, 0, f"{int(opt_p)}% immediate (Intraday)", stype="INTRADAY")
+
+        # ADR-D2: Evaluate 24h daily-mean solar-trough modulation (deeper low-EPEX cut + evening peak ramp-back)
+        solar_candidate: ScheduleEvaluation | None = None
+        if plant.stat_mode == "moyen" and opt_p >= min_cont:
+            best_st: ScheduleEvaluation | None = None
+            for trough_p in (float(max(min_cont, int(opt_p) - 24)), float(max(min_cont, int(opt_p) - 16))):
+                for peak_p in (float(min(96, int(opt_p) + 28)), float(min(96, int(opt_p) + 18))):
+                    if peak_p <= trough_p + 10:
+                        continue
+                    st_orders = _build_solar_trough_orders(cur_idx, forecast, trough_p, peak_p, lead_h=ideal_lead)
+                    if not st_orders:
+                        continue
+                    ev_st = evaluate_scheduled_plan(
+                        cur_idx,
+                        forecast,
+                        cur_elec_pct,
+                        cur_therm_pct,
+                        cur_delay_h,
+                        cur_target_pct,
+                        st_orders,
+                        plant,
+                        label=f"Solar-trough {int(trough_p)}% midday -> {int(peak_p)}% evening peak",
+                        power_pct=trough_p,
+                        lead_hours=st_orders[0].lead_hours,
+                        available_mw_override=available_mw_override,
+                        as_of_utc=as_of_utc,
+                        schedule_type="SOLAR_TROUGH_MODULATION",
+                    )
+                    if ev_st.risk_pct <= max_acceptable_risk_pct:
+                        if best_st is None or ev_st.total_cost_eur < best_st.total_cost_eur:
+                            best_st = ev_st
+            solar_candidate = best_st
 
         candidates = [p_median, optimal, p_safer, p_immediate] if ideal_lead > 0 else [p_median, optimal, p_safer, eval_current]
         recommended = optimal
+        if solar_candidate is not None:
+            candidates.insert(0, solar_candidate)
+            if solar_candidate.total_cost_eur < optimal.total_cost_eur:
+                recommended = solar_candidate
+
         mode = "CRITICAL" if (eval_current.risk_pct >= 70 or ideal_lead < plant.day_ahead_notice_h) else "WARNING"
-        requires_hitl = (eval_current.first_risk_step <= 32) and (recommended.power_pct <= end_plan_target - 5)
+        requires_hitl = (eval_current.first_risk_step <= 32) and (
+            recommended.power_pct <= end_plan_target - 5 or recommended.schedule_type == "SOLAR_TROUGH_MODULATION"
+        )
+        if not ok_sobriety and eval_current.risk_pct < 75:
+            # Respect 24h cooldown on non-critical maneuvers; keep warning visible
+            requires_hitl = True
 
     elif end_plan_target < 98.0:
         best_up: ScheduleEvaluation | None = None
@@ -505,10 +976,20 @@ def find_optimal_schedule(
                     continue
                 ord_up = PowerOrder(exec_h=exec_h, target_pct=float(up_target), booked_at_h=cur_idx, source="Optimizer")
                 ev = evaluate_scheduled_plan(
-                    cur_idx, forecast, cur_elec_pct, cur_therm_pct, cur_delay_h, cur_target_pct,
+                    cur_idx,
+                    forecast,
+                    cur_elec_pct,
+                    cur_therm_pct,
+                    cur_delay_h,
+                    cur_target_pct,
                     merge_order_into_schedule(active_orders, ord_up),
-                    plant, label=f"Ramp up to {up_target}% at H+{actual_lead}h",
-                    power_pct=float(up_target), lead_hours=actual_lead,
+                    plant,
+                    label=f"Ramp up to {up_target}% at H+{actual_lead}h",
+                    power_pct=float(up_target),
+                    lead_hours=actual_lead,
+                    available_mw_override=available_mw_override,
+                    as_of_utc=as_of_utc,
+                    schedule_type="RAMP_UP",
                 )
                 if ev.risk_pct <= 20:
                     best_up = ev
@@ -523,9 +1004,15 @@ def find_optimal_schedule(
 
     return {
         "plant": plant.name,
+        "plant_key": plant.key,
+        "tier": plant.tier,
         "river": plant.river,
+        "legal_ref": plant.legal_ref,
+        "stat_mode": plant.stat_mode,
+        "has_legal_t_down_cap": plant.has_legal_t_down_cap,
         "mode": mode,
         "requires_hitl": requires_hitl,
+        "maneuver_sobriety_note": sobriety_note,
         "current": eval_current.to_summary_dict(),
         "recommended": recommended.to_summary_dict(),
         "candidates": [c.to_summary_dict() for c in candidates],
@@ -536,6 +1023,7 @@ def find_optimal_schedule(
                 "p_therm_pct": pt.p_therm_pct,
                 "t_down_q50": pt.t_down_q50,
                 "t_down_q90": pt.t_down_q90,
+                "t_down_24h_q90": pt.t_down_24h_q90,
                 "delta_t_q90": pt.delta_t_q90,
             }
             for pt in recommended.trajectory
