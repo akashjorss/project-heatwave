@@ -68,8 +68,11 @@ Comparaison stricte sur les mêmes 408h hors-échantillon entre : **(1) Univari�
 ## Limites honnêtes & justification des agents Mistral Large 4
 
 1. **Effet jour férié (14 Juillet 2022, 06h–07h UTC)** :
-   - Pire erreur mesurée sur la demande : **écart de `-9 956 MW`** (`38 982 MW` réel vs `48 938 MW` prédit par `28M`, hors bande `[q10, q90]`) car les covariables standard (`heure`, `week-end`) n'encodent pas les jours fériés nationaux.
+   - Sur un jour ouvré normal (**13 juillet**), `Timestral-209M` atteint **424 MW** de MAE (`< 0,9%`). Le **14 juillet (Fête Nationale)**, la MAE bondit à **5 663 MW** avec un pic d'écart de **`+9 298 MW`** à 06h UTC (`q50 = 48,3 GW` `[47,3 – 49,0]` vs `39,0 GW` réel — hors bande `[q10, q90]`) car les covariables standard (`heure`, `week-end`) n'encodent pas les jours fériés nationaux. Dès le **15 juillet**, il se recale à **627 MW** de MAE.
    - **Réponse architecturale** : l'outil `get_national_grid_context` ([`heatwave/tools.py`](../heatwave/tools.py)) remonte automatiquement les jours fériés français sur 48h au **Critic / Safety Gatekeeper (Mistral Large 4)** avant toute validation humaine.
+
+   ![Failure mode du 14 Juillet 2022 — Timestral-209M vs Demande RTE](assets/july14_demand_failure_mode.png)
+   *(Données CSV reproductibles : [`docs/assets/july14_demand_failure_mode.csv`](assets/july14_demand_failure_mode.csv) · script : [`scripts/plot_july14_failure_mode.py`](../scripts/plot_july14_failure_mode.py))*
 2. **Pics extrêmes sur les prix EPEX SPOT (20 Juillet 2022, 07h UTC)** :
    - Passer de `5M` à `209M` ne baisse pas la MAE EPEX (`51,5 → 53,7 €/MWh`) et **`14,2% – 15,2%`** des prix dépassent `q90` (ex. pic réel **`820,9 €/MWh`** vs `q90 = 635,5 €/MWh`).
    - **Diagnostic** : les pics extrêmes de crise sont pilotés par des chocs exogènes (indisponibilités REMIT, marché du gaz) absents de la météo seule → d'où le rôle du **Coordinateur National** (qui croise les avis REMIT en base ClickHouse) et du verrou **Human-in-the-Loop (HITL)**.
