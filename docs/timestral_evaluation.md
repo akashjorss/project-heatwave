@@ -1,5 +1,13 @@
 # Évaluation de la fiabilité de Timestral (Backtest causal sur ClickHouse)
 
+> [!WARNING]
+> **Audit note (post-hackathon refactor, 6 Dec 2026):** The table below was generated on 5 Dec 2026 by the original version of [`scripts/check_timestral_reliability.py`](../scripts/check_timestral_reliability.py), which contained **future covariate leakage** in the *"Calendrier + Météo locale"* column:
+> 1. It fed plain `shortwave_radiation` from `open_meteo_previous_runs` across the future horizon (near-observation, not a forecast — see [`docs/data_exploration.md`](data_exploration.md)).
+> 2. It silently fell back from `temperature_2m_previous_day1` to observed `temperature_2m` when null or `0.0`.
+> 3. It used bidirectional `_ffill_bfill` across the entire window and omitted `FINAL` / `Nullable(Float64)`.
+>
+> The script has now been fixed to use strictly causal `open_meteo_archived` runs (`issued_at <= origin - 6h`) with zero backward fill. Until the table below is re-run against ClickHouse, rely on the **Univarié** / **Calendrier seul** columns here or on the **leak-tested 45-cycle scores in [`forecasts/README.md`](../forecasts/README.md)**.
+
 Ce document synthétise l'évaluation honnête et strictement causale des modèles **Timestral** (`5M`, `28M`, `123M`, `209M`) sur les **données réelles ClickHouse Cloud** (`project_heatwave.source_records`), reproductible via [`scripts/check_timestral_reliability.py`](../scripts/check_timestral_reliability.py).
 
 ## Protocole

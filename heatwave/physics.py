@@ -68,6 +68,8 @@ class PlantSpec:
     stat_mode: str = "moyen"  # "moyen" (24h daily mean) | "max" (instantaneous hourly)
     strict_inequality: bool = False  # True for "<" (Golfech, Nogent), False for "<="
     legal_ref: str = ""
+    calibration_status: str = "uncalibrated_default"
+    temp_station_is_downstream: bool = False
 
     @property
     def min_site_continuous_pct(self) -> float:
@@ -147,6 +149,8 @@ PLANTS: dict[str, PlantSpec] = {
         stat_mode="moyen",
         strict_inequality=False,
         legal_ref="Arrêté du 19 mars 2015 / Décision ASN n° 2015-DC-0498",
+        calibration_status="edf_2025_peak_calibrated",
+        temp_station_is_downstream=True,
     ),
     "tricastin": PlantSpec(
         key="tricastin",
@@ -176,6 +180,8 @@ PLANTS: dict[str, PlantSpec] = {
         stat_mode="moyen",
         strict_inequality=False,
         legal_ref="Arrêté du 8 juillet 2008 / Décision ASN n° 2008-DC-0102 modifiée 2023-DC-00762",
+        calibration_status="uncalibrated_open_circuit_default",
+        temp_station_is_downstream=True,
     ),
     # Tier-2 river-cooled CNPEs (tributary temperature proxies; ADR-D3)
     "bugey": PlantSpec(
@@ -254,6 +260,7 @@ PLANTS: dict[str, PlantSpec] = {
         unit_min_mw=260.0,
         stat_mode="moyen",
         legal_ref="Arrêté du 4 mars 2014 / Décision ASN n° 2014-DC-0414",
+        calibration_status="uncalibrated_closed_tower_default",
     ),
     "dampierre": PlantSpec(
         key="dampierre",
@@ -280,6 +287,7 @@ PLANTS: dict[str, PlantSpec] = {
         unit_min_mw=180.0,
         stat_mode="moyen",
         legal_ref="Arrêté du 16 août 2022 / Décision ASN n° 2022-DC-0732",
+        calibration_status="uncalibrated_closed_tower_default",
     ),
     "chinon": PlantSpec(
         key="chinon",
@@ -306,6 +314,7 @@ PLANTS: dict[str, PlantSpec] = {
         unit_min_mw=180.0,
         stat_mode="moyen",
         legal_ref="Arrêté du 27 novembre 2015 / Décision ASN n° 2015-DC-0527",
+        calibration_status="uncalibrated_closed_tower_default",
     ),
     "civaux": PlantSpec(
         key="civaux",
@@ -1033,3 +1042,258 @@ def find_optimal_schedule(
             for pt in recommended.trajectory
         ],
     }
+
+
+def simulate_plant_counterfactual(
+    *,
+    plant_key: str,
+    timestamps_utc: Sequence[str],
+    t_idx: Sequence[int],
+    flow_q10: Sequence[float],
+    flow_q50: Sequence[float],
+    temp_q10: Sequence[float],
+    temp_q50: Sequence[float],
+    temp_q90: Sequence[float],
+    avail_mw: Sequence[float],
+    power_pct: float,
+    start_hour_offset: int,
+    limit_daily_mean_heating_c: float | None = None,
+    air_temp_c: Sequence[float | None] | None = None,
+    include_ramp_inertia: bool = True,
+    initial_power_pct: float | None = None,
+    flow_factor: float = 1.0,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Unified counterfactual thermal simulation backed by `heatwave.physics` & `heatwave.rules`.
+
+    Fixes all discrepancies of the legacy hackathon `flow/run_flow.py:simulate()`:
+      - Groups daily-mean heating by **Europe/Paris local calendar day** (ASN decree convention).
+      - Applies real PWR ramp limits (`ramp_down_pct_per_h`, `ramp_up_pct_per_h`) and first-order
+        thermal rejection lag (`thermal_lag_tau_h = 2.0h`) by default.
+      - Uses tail-consistent delta `h90 - b90` when adjusting `temp_q90` (not `h50 - b50`).
+      - Validates discrete PWR `P_min` unit-commitment bands via `validate_site_commitment()`.
+      - Respects `plant.min_flow_clamp_m3s` and `plant.strict_inequality`.
+      - Reports whether a `start_hour_offset` beyond `len(timestamps_utc)` was clamped.
+    """
+    plant = PLANTS[plant_key]
+    n = len(timestamps_utc)
+    if n == 0:
+        raise ValueError("Cannot simulate counterfactual on an empty horizon")
+    requested_offset = int(start_hour_offset)
+    eff_offset = max(1, min(n, requested_offset))
+    was_clamped = eff_offset != requested_offset
+    pct = max(0.0, min(100.0, float(power_pct)))
+    limit_c = float(plant.max_delta_t_c if limit_daily_mean_heating_c is None else limit_daily_mean_heating_c)
+    ff = max(0.05, float(flow_factor))
+
+    avail_pct = [min(100.0, max(0.0, (float(mw) / plant.max_power_mw) * 100.0)) for mw in avail_mw]
+    p0 = avail_pct[0] if initial_power_pct is None else min(avail_pct[0], max(0.0, float(initial_power_pct)))
+    p_elec = p0
+    p_therm = p0
+    b_elec = avail_pct[0]
+    b_therm = avail_pct[0]
+
+    elec_mw: list[float] = []
+    h50: list[float] = []
+    h90: list[float] = []
+    b50: list[float] = []
+    b90: list[float] = []
+    t_down_50: list[float] = []
+    t_down_90: list[float] = []
+
+    for i in range(n):
+        cap_i = avail_pct[i]
+        target_i = cap_i if (i + 1) < eff_offset else min(cap_i, pct)
+        air_i = float(air_temp_c[i]) if (air_temp_c is not None and i < len(air_temp_c) and air_temp_c[i] is not None) else 25.0
+        q50_i = max(plant.min_flow_clamp_m3s, float(flow_q50[i]) * ff)
+        q10_i = max(plant.min_flow_clamp_m3s, float(flow_q10[i]) * ff)
+
+        if include_ramp_inertia:
+            p_elec, p_therm, _ = step_reactor_dynamics(p_elec, p_therm, target_i, 0, cap_i, plant)
+            b_elec, b_therm, _ = step_reactor_dynamics(b_elec, b_therm, cap_i, 0, cap_i, plant)
+        else:
+            p_elec = p_therm = target_i
+            b_elec = b_therm = cap_i
+
+        mw_i = (p_elec / 100.0) * plant.max_power_mw
+        dt_50 = compute_delta_t(p_therm, q50_i, air_i, plant)
+        dt_90 = compute_delta_t(p_therm, q10_i, air_i, plant)
+        base_50 = compute_delta_t(b_therm, q50_i, air_i, plant)
+        base_90 = compute_delta_t(b_therm, q10_i, air_i, plant)
+
+        elec_mw.append(mw_i)
+        h50.append(dt_50)
+        h90.append(dt_90)
+        b50.append(base_50)
+        b90.append(base_90)
+        if plant.temp_station_is_downstream:
+            t_down_50.append(float(temp_q50[i]) + (dt_50 - base_50))
+            t_down_90.append(float(temp_q90[i]) + (dt_90 - base_90))
+        else:
+            t_down_50.append(float(temp_q50[i]) + dt_50)
+            t_down_90.append(float(temp_q90[i]) + dt_90)
+
+    # Group by Europe/Paris local calendar day (official ASN 24h mean rule)
+    paris_days: dict[str, list[int]] = {}
+    for i, ts_s in enumerate(timestamps_utc):
+        dt_local = datetime.fromisoformat(str(ts_s).replace("Z", "+00:00")).astimezone(PARIS_TZ)
+        paris_days.setdefault(dt_local.date().isoformat(), []).append(i)
+
+    d50 = {d: sum(h50[i] for i in ix) / len(ix) for d, ix in paris_days.items()}
+    d90 = {d: sum(h90[i] for i in ix) / len(ix) for d, ix in paris_days.items()}
+    day_hours = {d: len(ix) for d, ix in paris_days.items()}
+    worst_q90_day = max(d90, key=lambda k: d90[k])
+    worst_q50_day = max(d50, key=lambda k: d50[k])
+
+    complies_q50 = not _exceeds(d50[worst_q50_day], limit_c, plant.strict_inequality)
+    complies_q90 = not _exceeds(d90[worst_q90_day], limit_c, plant.strict_inequality)
+    if plant.has_legal_t_down_cap:
+        td50_day = {d: sum(t_down_50[i] for i in ix) / len(ix) for d, ix in paris_days.items()}
+        td90_day = {d: sum(t_down_90[i] for i in ix) / len(ix) for d, ix in paris_days.items()}
+        complies_q50 = complies_q50 and not _exceeds(max(td50_day.values()), plant.max_downstream_temp_c, plant.strict_inequality)
+        complies_q90 = complies_q90 and not _exceeds(max(td90_day.values()), plant.max_downstream_temp_c, plant.strict_inequality)
+
+    target_mw_installed = (pct / 100.0) * plant.max_power_mw
+    avail_at_start = float(avail_mw[eff_offset - 1])
+    commitment = validate_site_commitment(plant_key, min(target_mw_installed, avail_at_start), available_site_mw=avail_at_start)
+
+    base_mwh = sum(float(x) for x in avail_mw)
+    total_mwh = sum(elec_mw)
+
+    summary = {
+        "power_pct": round(pct, 1),
+        "power_pct_basis": "installed_capacity",
+        "start_hour_offset": eff_offset,
+        "start_hour_offset_clamped": was_clamped,
+        "horizon_hours": n,
+        "limit_daily_mean_heating_c": round(limit_c, 3),
+        "daily_mean_timezone": "Europe/Paris",
+        "daily_hours_observed_in_horizon": day_hours,
+        "daily_mean_heating_q50_c": {d: round(v, 3) for d, v in d50.items()},
+        "daily_mean_heating_q90_c": {d: round(v, 3) for d, v in d90.items()},
+        "max_daily_heating_q50_c": round(d50[worst_q50_day], 3),
+        "max_daily_heating_q90_c": round(d90[worst_q90_day], 3),
+        "worst_day_paris": worst_q90_day,
+        "worst_day_utc": worst_q90_day,  # legacy alias retained for dashboard compatibility
+        "complies_at_q50": bool(complies_q50),
+        "complies_at_q90": bool(complies_q90),
+        "margin_q50_c": round(limit_c - d50[worst_q50_day], 3),
+        "margin_q90_c": round(limit_c - d90[worst_q90_day], 3),
+        "mean_power_mw": round(total_mwh / n),
+        "energy_mwh_horizon": round(total_mwh),
+        "lost_mwh_vs_published_plan": round(max(0.0, base_mwh - total_mwh)),
+        "max_downstream_temp_q50_c": round(max(t_down_50), 2),
+        "max_downstream_temp_q90_c": round(max(t_down_90), 2),
+        "include_ramp_inertia": bool(include_ramp_inertia),
+        "unit_commitment_valid": bool(commitment["is_valid"]),
+        "unit_commitment_snapped_mw": round(float(commitment["snapped_mw"]), 1),
+        "triggers_xenon_lockout": bool(commitment["triggers_xenon_lockout"]),
+        "calibration_status": plant.calibration_status,
+    }
+    curves = {
+        "t_idx": list(t_idx),
+        "timestamps_utc": list(timestamps_utc),
+        "power_mw": [round(v) for v in elec_mw],
+        "heating_q50_c": [round(v, 3) for v in h50],
+        "heating_q90_c": [round(v, 3) for v in h90],
+        "downstream_temp_q50_c": [round(v, 2) for v in t_down_50],
+        "downstream_temp_q90_c": [round(v, 2) for v in t_down_90],
+    }
+    return summary, curves
+
+
+def find_max_compliant_setpoint(
+    *,
+    plant_key: str,
+    timestamps_utc: Sequence[str],
+    t_idx: Sequence[int],
+    flow_q10: Sequence[float],
+    flow_q50: Sequence[float],
+    temp_q10: Sequence[float],
+    temp_q50: Sequence[float],
+    temp_q90: Sequence[float],
+    avail_mw: Sequence[float],
+    limit_daily_mean_heating_c: float | None = None,
+    quantile: str = "q90",
+    air_temp_c: Sequence[float | None] | None = None,
+    include_ramp_inertia: bool = True,
+    flow_factor: float = 1.0,
+) -> tuple[float, int, dict[str, Any]]:
+    """Find the highest-energy compliant `(power_pct, start_hour_offset, summary)` for `q90` or `q50`.
+
+    Evaluates discrete PWR-valid setpoints and delayed start offsets so we never blindly
+    curtail at hour 1 when a thermal breach only occurs on day 2.
+    """
+    plant = PLANTS[plant_key]
+    n = len(timestamps_utc)
+    comp_key = "complies_at_q50" if quantile == "q50" else "complies_at_q90"
+    min_pct = plant.min_site_continuous_pct
+
+    # Fast check: does full available power comply immediately?
+    full_sum, _ = simulate_plant_counterfactual(
+        plant_key=plant_key,
+        timestamps_utc=timestamps_utc,
+        t_idx=t_idx,
+        flow_q10=flow_q10,
+        flow_q50=flow_q50,
+        temp_q10=temp_q10,
+        temp_q50=temp_q50,
+        temp_q90=temp_q90,
+        avail_mw=avail_mw,
+        power_pct=100.0,
+        start_hour_offset=1,
+        limit_daily_mean_heating_c=limit_daily_mean_heating_c,
+        air_temp_c=air_temp_c,
+        include_ramp_inertia=include_ramp_inertia,
+        flow_factor=flow_factor,
+    )
+    if full_sum[comp_key]:
+        return 100.0, 1, full_sum
+
+    offsets = sorted({o for o in (1, 6, 12, 18, 24) if o <= n})
+    best: tuple[float, float, int, dict[str, Any]] | None = None
+    for off in offsets:
+        for pct in range(100, -1, -1):
+            if 0 < pct < min_pct:
+                continue
+            s, _ = simulate_plant_counterfactual(
+                plant_key=plant_key,
+                timestamps_utc=timestamps_utc,
+                t_idx=t_idx,
+                flow_q10=flow_q10,
+                flow_q50=flow_q50,
+                temp_q10=temp_q10,
+                temp_q50=temp_q50,
+                temp_q90=temp_q90,
+                avail_mw=avail_mw,
+                power_pct=float(pct),
+                start_hour_offset=off,
+                limit_daily_mean_heating_c=limit_daily_mean_heating_c,
+                air_temp_c=air_temp_c,
+                include_ramp_inertia=include_ramp_inertia,
+                flow_factor=flow_factor,
+            )
+            if s[comp_key] and s["unit_commitment_valid"]:
+                energy = float(s["energy_mwh_horizon"])
+                if best is None or energy > best[0]:
+                    best = (energy, float(pct), off, s)
+                break  # lower pct at same offset only yields less energy
+    if best is not None:
+        return best[1], best[2], best[3]
+    zero_sum, _ = simulate_plant_counterfactual(
+        plant_key=plant_key,
+        timestamps_utc=timestamps_utc,
+        t_idx=t_idx,
+        flow_q10=flow_q10,
+        flow_q50=flow_q50,
+        temp_q10=temp_q10,
+        temp_q50=temp_q50,
+        temp_q90=temp_q90,
+        avail_mw=avail_mw,
+        power_pct=0.0,
+        start_hour_offset=1,
+        limit_daily_mean_heating_c=limit_daily_mean_heating_c,
+        air_temp_c=air_temp_c,
+        include_ramp_inertia=include_ramp_inertia,
+        flow_factor=flow_factor,
+    )
+    return 0.0, 1, zero_sum

@@ -71,11 +71,13 @@ def fetch_real_frame_from_apis(plant_key: str, start_date: str, end_date: str) -
     idx = pd.date_range(f"{start_date}T00:00:00Z", f"{end_date}T23:00:00Z", freq="1h", tz="UTC")
     df = pd.DataFrame(index=idx)
 
-    # 1. Open-Meteo Previous Runs (causal day-ahead archived weather forecast + observed)
+    # 1. Open-Meteo Previous Runs: keep observed temperature (PAST context only) strictly separate
+    # from `temperature_2m_previous_day1` (causal day-1 forecast). Do NOT feed plain
+    # `shortwave_radiation` or `precipitation` into future horizons (near-observations!).
     om_url = (
         f"https://previous-runs-api.open-meteo.com/v1/forecast?"
         f"latitude={plant.lat}&longitude={plant.lon}&timezone=GMT"
-        f"&hourly=temperature_2m,temperature_2m_previous_day1,shortwave_radiation,precipitation"
+        f"&hourly=temperature_2m,temperature_2m_previous_day1"
         f"&start_date={start_date}&end_date={end_date}"
     )
     om = _http_json(om_url)["hourly"]
@@ -83,13 +85,9 @@ def fetch_real_frame_from_apis(plant_key: str, start_date: str, end_date: str) -
         {
             "air_temp_obs": om["temperature_2m"],
             "air_temp_fcst_d1": om["temperature_2m_previous_day1"],
-            "solar_wm2": om["shortwave_radiation"],
-            "rain_mm": om["precipitation"],
         },
         index=pd.to_datetime(om["time"], utc=True),
     )
-    # Fall back to observed only where archived previous_day1 is missing
-    om_df["air_temp_cov"] = om_df["air_temp_fcst_d1"].fillna(om_df["air_temp_obs"])
     df = df.join(om_df, how="left")
 
     # 2. Hub'Eau River Temperature (hourly)
@@ -132,7 +130,8 @@ def fetch_real_frame_from_apis(plant_key: str, start_date: str, end_date: str) -
                 "flow_m3s": [r["resultat_obs_elab"] / 1000.0 for r in q_rows],
             }
         ).set_index("ts")["flow_m3s"].sort_index()
-        df["flow_m3s"] = q_df.reindex(df.index, method="ffill").bfill()
+        # Strictly causal forward-fill only (no .bfill() leaking future daily flow backward!)
+        df["flow_m3s"] = q_df.reindex(df.index, method="ffill")
     else:
         df["flow_m3s"] = plant.vigilance_flow_m3s
 
@@ -202,10 +201,12 @@ def run_rolling_backtest(
     if not origins:
         raise RuntimeError(f"Not enough hourly rows ({len(df)}) for horizon={horizon_h}")
 
+    # Only strictly causal day-ahead temperature forecasts allowed as future weather covariates.
+    # Plain shortwave_radiation and precipitation from Previous Runs are near-observations and excluded.
     targets = [
-        ("river_temp_c", plant.temp_station_id, ["air_temp_cov", "solar_wm2", "rain_mm"]),
-        ("demand_mw", "FR", ["air_temp_cov"]),
-        ("epex_spot_eur", "FR", ["air_temp_cov", "solar_wm2"]),
+        ("river_temp_c", plant.temp_station_id, True),
+        ("demand_mw", "FR", False),
+        ("epex_spot_eur", "FR", False),
     ]
 
     ch_rows: list[tuple] = []
@@ -223,7 +224,7 @@ def run_rolling_backtest(
     last_origin_fcsts: dict[str, dict] = {}
     hottest_origin: tuple[float, int] = (-1.0, origins[-1])
 
-    for target_col, series_key, cov_cols in targets:
+    for target_col, series_key, use_air_d1 in targets:
         if target_col not in df.columns or df[target_col].notna().sum() < 48:
             continue
 
@@ -237,12 +238,14 @@ def run_rolling_backtest(
             if np.isfinite(ctx_vals).sum() < 24:
                 continue
 
-            # Known-future covariates strictly over [ctx_start : origin + horizon_h]
+            # Strictly causal covariates: past observed air (< origin) + causal d-1 forecast (>= origin).
+            # Never fall back to observed air past origin and never backfill across the boundary!
             cov_list = [cal[:, ctx_start : origin + horizon_h]]
-            for ccol in cov_cols:
-                if ccol in df.columns:
-                    arr = df[ccol].iloc[ctx_start : origin + horizon_h].ffill().bfill().to_numpy(dtype=np.float32)
-                    cov_list.append(arr[None, :])
+            if use_air_d1 and "air_temp_obs" in df.columns and "air_temp_fcst_d1" in df.columns:
+                past_air = df["air_temp_obs"].iloc[ctx_start:origin].ffill().to_numpy(dtype=np.float32)
+                fut_air = df["air_temp_fcst_d1"].iloc[origin : origin + horizon_h].to_numpy(dtype=np.float32)
+                if np.isfinite(fut_air).all():
+                    cov_list.append(np.concatenate([past_air, fut_air])[None, :])
             known_cov = np.vstack(cov_list)
 
             fut_ts = [ts.to_pydatetime() for ts in df.index[origin : origin + horizon_h]]
@@ -317,9 +320,10 @@ def run_rolling_backtest(
         cur_flow = float(df["flow_m3s"].iloc[hot_idx - 1])
         steps: list[ForecastStep] = []
         for k in range(horizon_h):
-            air_c = float(df["air_temp_cov"].iloc[hot_idx + k])
+            raw_air = df["air_temp_fcst_d1"].iloc[hot_idx + k] if "air_temp_fcst_d1" in df.columns else np.nan
+            air_c = float(raw_air) if np.isfinite(raw_air) else float(df["air_temp_obs"].iloc[hot_idx - 1])
             p_q50 = float(prc_entry["res"].q50[k]) if prc_entry else 280.0
-            # Conservative flow uncertainty band (+/- 10% around observed upstream daily flow)
+            # Explicit persistence band fallback (only for standalone API backtest without daily flow history)
             steps.append(
                 ForecastStep(
                     step=k + 1,
@@ -336,7 +340,7 @@ def run_rolling_backtest(
                 )
             )
         cur_t = float(df["river_temp_c"].iloc[hot_idx - 1])
-        cur_air = float(df["air_temp_cov"].iloc[hot_idx - 1])
+        cur_air = float(df["air_temp_obs"].iloc[hot_idx - 1])
         cap = compute_carnot_max_pct(cur_t, cur_air)
         presc = find_optimal_schedule(
             cur_idx=hot_idx,

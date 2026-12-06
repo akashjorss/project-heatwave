@@ -53,7 +53,8 @@ WINDOWS: dict[str, dict[str, str]] = {
 }
 
 
-def _ffill_bfill(arr: list[float | None]) -> list[float | None]:
+def _ffill_only(arr: list[float | None]) -> list[float | None]:
+    """Strictly causal forward-fill: never propagates future observations backward."""
     out = list(arr)
     last = None
     for i, v in enumerate(out):
@@ -61,13 +62,6 @@ def _ffill_bfill(arr: list[float | None]) -> list[float | None]:
             last = float(v)
         elif last is not None:
             out[i] = last
-    nxt = None
-    for i in range(len(out) - 1, -1, -1):
-        v = out[i]
-        if v is not None and math.isfinite(v):
-            nxt = float(v)
-        elif nxt is not None:
-            out[i] = nxt
     return out
 
 
@@ -82,66 +76,82 @@ def export_windows_from_clickhouse(out_path: Path) -> None:
         grid = [t0 + timedelta(hours=h) for h in range(n_hours)]
         ts_map = {dt.strftime("%Y-%m-%d %H:00:00"): h for h, dt in enumerate(grid)}
 
-        # 1. River temp
+        # 1. River temp (NULL-safe + FINAL + argMax dedup)
         rows_t, _ = ch_query(
             f"""
             SELECT formatDateTime(toStartOfHour(observed_at), '%Y-%m-%d %H:00:00') AS hr,
-                   avg(JSONExtractFloat(payload, 'resultat')) AS v
-            FROM source_records
-            WHERE source = 'hubeau_river_temperature'
-              AND series_key = '{w["temp_station"]}'
-              AND observed_at >= toDateTime64('{w["start"]}', 3, 'UTC')
-              AND observed_at < toDateTime64('{w["end"]}', 3, 'UTC')
+                   avg(v) AS v
+            FROM (
+                SELECT observed_at,
+                       argMax(JSONExtract(payload, 'resultat', 'Nullable(Float64)'), ingested_at) AS v
+                FROM source_records FINAL
+                WHERE source = 'hubeau_river_temperature'
+                  AND series_key = '{w["temp_station"]}'
+                  AND observed_at >= toDateTime64('{w["start"]}', 3, 'UTC')
+                  AND observed_at < toDateTime64('{w["end"]}', 3, 'UTC')
+                GROUP BY observed_at
+                HAVING v IS NOT NULL AND v BETWEEN 0.0 AND 45.0
+            )
             GROUP BY hr ORDER BY hr
             """
         )
         river_temp: list[float | None] = [None] * n_hours
         for r in rows_t:
             idx = ts_map.get(r["hr"])
-            if idx is not None and 5.0 <= float(r["v"]) <= 40.0:
+            if idx is not None and r.get("v") is not None:
                 river_temp[idx] = round(float(r["v"]), 3)
 
-        # 2. Weather covariates (strictly causal previous_day1 forecast where available)
+        # 2. Strictly causal weather covariates: NEVER export plain `shortwave_radiation`
+        # or fall back to observed `temperature_2m` for future horizons! Keep obs (past only)
+        # and `temperature_2m_previous_day1` (day-1 forecast) in SEPARATE arrays.
         rows_w, _ = ch_query(
             f"""
             SELECT formatDateTime(toStartOfHour(observed_at), '%Y-%m-%d %H:00:00') AS hr,
-                   avg(JSONExtractFloat(payload, 'temperature_2m')) AS air_obs,
-                   avg(JSONExtractFloat(payload, 'temperature_2m_previous_day1')) AS air_d1,
-                   avg(JSONExtractFloat(payload, 'shortwave_radiation')) AS solar
-            FROM source_records
-            WHERE source = 'open_meteo_previous_runs'
-              AND series_key = '{w["weather_key"]}'
-              AND observed_at >= toDateTime64('{w["start"]}', 3, 'UTC')
-              AND observed_at < toDateTime64('{w["end"]}', 3, 'UTC')
+                   avg(air_obs) AS air_obs,
+                   avg(air_d1) AS air_d1
+            FROM (
+                SELECT observed_at,
+                       argMax(JSONExtract(payload, 'temperature_2m', 'Nullable(Float64)'), ingested_at) AS air_obs,
+                       argMax(JSONExtract(payload, 'temperature_2m_previous_day1', 'Nullable(Float64)'), ingested_at) AS air_d1
+                FROM source_records FINAL
+                WHERE source = 'open_meteo_previous_runs'
+                  AND series_key = '{w["weather_key"]}'
+                  AND observed_at >= toDateTime64('{w["start"]}', 3, 'UTC')
+                  AND observed_at < toDateTime64('{w["end"]}', 3, 'UTC')
+                GROUP BY observed_at
+            )
             GROUP BY hr ORDER BY hr
             """
         )
-        air_cov: list[float | None] = [None] * n_hours
-        solar_cov: list[float | None] = [None] * n_hours
+        air_obs_arr: list[float | None] = [None] * n_hours
+        air_d1_arr: list[float | None] = [None] * n_hours
         for r in rows_w:
             idx = ts_map.get(r["hr"])
             if idx is not None:
-                d1 = r.get("air_d1")
-                obs = r.get("air_obs")
-                val = float(d1) if (d1 is not None and math.isfinite(float(d1)) and float(d1) != 0.0) else float(obs)
-                air_cov[idx] = round(val, 2)
-                if r.get("solar") is not None and math.isfinite(float(r["solar"])):
-                    solar_cov[idx] = round(float(r["solar"]), 1)
+                if r.get("air_obs") is not None and math.isfinite(float(r["air_obs"])):
+                    air_obs_arr[idx] = round(float(r["air_obs"]), 2)
+                if r.get("air_d1") is not None and math.isfinite(float(r["air_d1"])):
+                    air_d1_arr[idx] = round(float(r["air_d1"]), 2)
 
-        # 3. National Demand & EPEX SPOT
+        # 3. National Demand & EPEX SPOT (keep Energy-Charts Load and eco2mix distinct, NULL-safe + FINAL)
         rows_g, _ = ch_query(
             f"""
+            WITH dedup AS (
+                SELECT source, observed_at,
+                       argMax(JSONExtract(payload, 'Load', 'Nullable(Float64)'), ingested_at) AS ec_load,
+                       argMax(JSONExtract(payload, 'consommation', 'Nullable(Float64)'), ingested_at) AS conso,
+                       argMax(JSONExtract(payload, 'price', 'Nullable(Float64)'), ingested_at) AS ec_price
+                FROM source_records FINAL
+                WHERE source IN ('energy_charts_public_power', 'eco2mix-national-cons-def', 'energy_charts_price')
+                  AND observed_at >= toDateTime64('{w["start"]}', 3, 'UTC')
+                  AND observed_at < toDateTime64('{w["end"]}', 3, 'UTC')
+                GROUP BY source, observed_at
+            )
             SELECT formatDateTime(toStartOfHour(observed_at), '%Y-%m-%d %H:00:00') AS hr,
-                   avgIf(JSONExtractFloat(payload, 'consommation'),
-                         source IN ('eco2mix-national-cons-def', 'eco2mix-national-tr')
-                         AND JSONExtractFloat(payload, 'consommation') > 1000) AS demand_mw,
-                   avgIf(JSONExtractFloat(payload, 'price'),
-                         source = 'energy_charts_price'
-                         AND JSONExtractRaw(payload, 'price') != 'null') AS epex_eur
-            FROM source_records
-            WHERE source IN ('eco2mix-national-cons-def', 'eco2mix-national-tr', 'energy_charts_price')
-              AND observed_at >= toDateTime64('{w["start"]}', 3, 'UTC')
-              AND observed_at < toDateTime64('{w["end"]}', 3, 'UTC')
+                   avgIf(ec_load, source = 'energy_charts_public_power' AND ec_load IS NOT NULL AND ec_load > 1000) AS load_mw,
+                   avgIf(conso, source = 'eco2mix-national-cons-def' AND conso IS NOT NULL AND conso > 1000) AS demand_cons_def_mw,
+                   avgIf(ec_price, source = 'energy_charts_price' AND ec_price IS NOT NULL) AS epex_eur
+            FROM dedup
             GROUP BY hr ORDER BY hr
             """
         )
@@ -150,19 +160,20 @@ def export_windows_from_clickhouse(out_path: Path) -> None:
         for r in rows_g:
             idx = ts_map.get(r["hr"])
             if idx is not None:
-                if r.get("demand_mw") is not None and math.isfinite(float(r["demand_mw"])) and float(r["demand_mw"]) > 1000:
-                    demand[idx] = round(float(r["demand_mw"]), 1)
+                val_d = r.get("load_mw") if r.get("load_mw") is not None else r.get("demand_cons_def_mw")
+                if val_d is not None and math.isfinite(float(val_d)) and float(val_d) > 1000:
+                    demand[idx] = round(float(val_d), 1)
                 if r.get("epex_eur") is not None and math.isfinite(float(r["epex_eur"])):
                     epex[idx] = round(float(r["epex_eur"]), 2)
 
         bundle[wkey] = {
-            "meta": w,
+            "meta": {**w, "causality_schema": "v2_strict_no_solar_leak"},
             "timestamps": [dt.strftime("%Y-%m-%dT%H:%M:%SZ") for dt in grid],
             "hours_of_day": [dt.hour for dt in grid],
             "is_weekend": [1.0 if dt.weekday() >= 5 else 0.0 for dt in grid],
             "river_temp_c": river_temp,
-            "air_temp_cov": _ffill_bfill(air_cov),
-            "solar_cov": _ffill_bfill(solar_cov),
+            "air_temp_obs": _ffill_only(air_obs_arr),
+            "air_temp_d1_fc": air_d1_arr,  # NO silent fallback to observed air temp!
             "demand_mw": demand,
             "epex_spot_eur": epex,
         }
@@ -196,13 +207,13 @@ def run_benchmark(cache_path: Path, models: list[str], out_json: Path | None = N
     context_h = 336  # 14 days
     stride_h = 24
 
-    # Define evaluation tasks: (window_key, target_col, label, use_covs, clip_nonneg)
+    # Define evaluation tasks: ONLY causal day-1 air forecast (never observed shortwave_radiation!)
     tasks = [
-        ("golfech_2022", "river_temp_c", "T_amont Garonne (Golfech 2022)", ["air_temp_cov", "solar_cov"], True),
-        ("saint_laurent_2026", "river_temp_c", "T_amont Loire (St-Laurent 2026)", ["air_temp_cov", "solar_cov"], True),
-        ("tricastin_2025", "river_temp_c", "T_amont Rhône (Tricastin 2025)", ["air_temp_cov", "solar_cov"], True),
-        ("golfech_2022", "demand_mw", "Demande FR RTE (Juil. 2022)", ["air_temp_cov"], True),
-        ("golfech_2022", "epex_spot_eur", "Prix EPEX SPOT FR (Juil. 2022)", ["air_temp_cov", "solar_cov"], False),
+        ("golfech_2022", "river_temp_c", "T_amont Garonne (Golfech 2022)", True, True),
+        ("saint_laurent_2026", "river_temp_c", "T_aval Loire (St-Laurent 2026)", True, True),
+        ("tricastin_2025", "river_temp_c", "T_aval Rhône (Tricastin 2025)", True, True),
+        ("golfech_2022", "demand_mw", "Demande FR (Juil. 2022)", False, True),
+        ("golfech_2022", "epex_spot_eur", "Prix EPEX SPOT FR (Juil. 2022)", False, False),
     ]
 
     results: dict[str, Any] = {"models": {}, "horizon_h": horizon, "context_h": context_h}
@@ -214,7 +225,7 @@ def run_benchmark(cache_path: Path, models: list[str], out_json: Path | None = N
         print(f"Loaded in {time.perf_counter() - t_load:.2f}s | known_cov={fc.supports_known_covariates}", flush=True)
 
         model_res: dict[str, Any] = {}
-        for wkey, col, label, cov_names, clip_nn in tasks:
+        for wkey, col, label, use_air_d1, clip_nn in tasks:
             w = bundle[wkey]
             arr = np.array([np.nan if v is None else float(v) for v in w[col]], dtype=np.float64)
             n = len(arr)
@@ -243,9 +254,12 @@ def run_benchmark(cache_path: Path, models: list[str], out_json: Path | None = N
                     kc = None
                     if use_cov and fc.supports_known_covariates:
                         clist = [cal[:, orig - context_h : orig + horizon]]
-                        for cn in cov_names:
-                            c_arr = np.array([0.0 if v is None else float(v) for v in w[cn][orig - context_h : orig + horizon]], dtype=np.float32)
-                            clist.append(c_arr[None, :])
+                        if use_air_d1 and "air_temp_obs" in w and "air_temp_d1_fc" in w:
+                            past_air = np.array([np.nan if v is None else float(v) for v in w["air_temp_obs"][orig - context_h : orig]], dtype=np.float32)
+                            fut_air = np.array([np.nan if v is None else float(v) for v in w["air_temp_d1_fc"][orig : orig + horizon]], dtype=np.float32)
+                            # Only include air covariate when causal day-1 forecast is actually populated (zero leak fallback!)
+                            if np.isfinite(fut_air).all():
+                                clist.append(np.concatenate([past_air, fut_air])[None, :])
                         kc = np.vstack(clist)[None, :, :]
 
                     t0 = time.perf_counter()
