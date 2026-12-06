@@ -877,7 +877,10 @@ class DecisionPipeline:
             input={"as_of_utc": asof_iso, "mode": run_mode, "run_timestral": run_timestral, "active_derogations": len(active_derogations)},
         ) as root_obs:
             trace_id = self.lf.get_current_trace_id()
-            trace_url = self.lf.get_trace_url(trace_id=trace_id)
+            try:
+                trace_url = self.lf.get_trace_url(trace_id=trace_id)
+            except Exception:
+                trace_url = None
 
             # ---- Step 1: Data & Forecasts (Cached pack or LIVE Timestral)
             check_cancel()
@@ -1104,12 +1107,17 @@ class DecisionPipeline:
                         for r in horizon_day_rows
                         if r["hours_in_horizon"] >= 12 and evidence_by_date.get(r["date"], {}).get("supports_correction")
                     ]
+                    applied_dates = {a["date"] for a in applied_dem}
+                    declined_dates = [d for d in supported_dates if d not in applied_dates]
                     if applied_dem:
                         exact = all(abs(a["factor"] - a["deterministic_median_factor"]) < 0.002 for a in applied_dem)
-                        dem_agreement = "accepted_central" if exact else "adjusted_within_bounds"
+                        if declined_dates:
+                            dem_agreement = "partially_accepted"
+                        else:
+                            dem_agreement = "accepted_central" if exact else "adjusted_within_bounds"
                     elif supported_dates:
                         dem_agreement = "declined_by_agent"
-                    ag2.update(output={"agreement": dem_agreement, "corrections": applied_dem, "review": dem_text})
+                    ag2.update(output={"agreement": dem_agreement, "corrections": applied_dem, "declined_dates": declined_dates, "review": dem_text})
             else:
                 # Deterministic baseline mode: apply median ratio directly and label honestly as code!
                 for row in horizon_day_rows:
@@ -2060,7 +2068,10 @@ class DecisionPipeline:
                 output={"headline": headline, "risk_level": rl, "tension": tens["level"], "rubric": rubric["score"]},
                 metadata={"mode": run_mode, "data_source": self.store.source_name, "used_live_timestral": used_live_timestral, "latency_ms": latency_ms},
             )
-            self.lf.flush()
+            try:
+                self.lf.flush()
+            except Exception:
+                pass
 
             raw_cycle = {
                 "as_of_utc": asof_iso,
@@ -2088,6 +2099,8 @@ class DecisionPipeline:
                     "langfuse_trace_id": trace_id if self.lf_live else None,
                     "langfuse_url": trace_url if self.lf_live else None,
                     "langfuse_session_id": sess,
+                    "session_id": sess,
+                    "model": self.model if self.use_llm else "deterministic",
                     "latency_ms": latency_ms,
                     "input_tokens": tok["in"],
                     "output_tokens": tok["out"],
@@ -2368,12 +2381,31 @@ def replan_plant_under_derogation(
     pipe = DecisionPipeline(store=st, use_llm=use_llm and bool(os.getenv("MISTRAL_API_KEY", "").strip()), enable_langfuse=False, root=root)
     der = {
         "request_id": request_obj["request_id"],
+        "plant_key": pk,
         "units": cand["units"],
         "from_utc": request_obj.get("from_utc", cand["constraint_starts_utc"]),
         "until_utc": request_obj.get("until_utc", cand["constraint_lasts_until_utc"]),
         "effect": "environmental reduction lifted upon operator approval",
     }
-    report, _, _ = pipe._run_plant_notice(cand, rows[pk], asof, st.get_thermal_limits(), derogation=der)
+    # Recompute post-derogation availability (preserving any non-environmental maintenance outages!)
+    nat_after = st.compute_national_state(asof, active_derogations=[der], horizon_h=72)
+    rows_after = {p["plant_key"]: p for p in nat_after["plants"]}
+    base_row = rows[pk]
+    if pk in rows_after:
+        post_row = rows_after[pk]
+    else:
+        inst = base_row["installed_mw"]
+        post_row = {
+            **base_row,
+            "available_mw_now": inst,
+            "available_mw_24h": inst,
+            "min_available_mw_72h": inst,
+            "environmental_constraint": False,
+            "notices": [],
+        }
+    report, _, _ = pipe._run_plant_notice(cand, post_row, asof, st.get_thermal_limits(), derogation=der)
+    report["before_derogation_min_available_mw_72h"] = base_row["min_available_mw_72h"]
+    report["after_derogation_min_available_mw_72h"] = post_row["min_available_mw_72h"]
     report["replan_mode"] = "live_mistral" if pipe.use_llm else "deterministic"
     report["replanned_at_utc"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return report

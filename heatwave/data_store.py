@@ -69,8 +69,15 @@ ALLOWED_WEATHER_FIELDS = frozenset(
 )
 
 
+_TOKEN_KEY_SUFFIXES = ("_API_KEY", "_PUBLIC_KEY", "_SECRET_KEY", "_TOKEN")
+
+
 def load_dotenv_once(env_path: Path | None = None) -> None:
-    """Populate unset environment variables from `.env` (handling duplicate keys via last-wins)."""
+    """Populate unset environment variables from `.env` (handling duplicate keys safely).
+
+    Uses last-wins semantics for clean values, while refusing to let a malformed
+    value containing internal whitespace/newlines overwrite a valid API key or token.
+    """
     path = env_path or (ROOT / ".env")
     if not path.exists():
         return
@@ -81,9 +88,15 @@ def load_dotenv_once(env_path: Path | None = None) -> None:
             continue
         k, v = line.split("=", 1)
         key = k.strip()
-        val = v.strip().strip('"').strip("'")
-        if key:
-            parsed[key] = val
+        val = v.strip().strip('"').strip("'").strip()
+        if not key or val == "":
+            continue
+        is_token_key = key.endswith(_TOKEN_KEY_SUFFIXES)
+        has_internal_ws = any(ch.isspace() for ch in val)
+        if is_token_key and has_internal_ws:
+            # Skip corrupted keychain prompt/multiline fragments on bearer/key headers
+            continue
+        parsed[key] = val
     for key, val in parsed.items():
         if key not in os.environ and val != "":
             os.environ[key] = val

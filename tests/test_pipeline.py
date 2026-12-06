@@ -190,6 +190,12 @@ class PipelineTests(unittest.TestCase):
         )
         self.assertEqual(rep["plant_key"], "golfech")
         self.assertIn("summary", rep)
+        self.assertGreater(
+            rep["after_derogation_min_available_mw_72h"],
+            rep["before_derogation_min_available_mw_72h"],
+        )
+        self.assertIsNotNone(c24["trace"].get("session_id"))
+        self.assertEqual(c24["trace"].get("model"), "deterministic")
 
     def test_cancellation_aborts_cleanly(self) -> None:
         pipe = DecisionPipeline(store=self.store, use_llm=False, enable_langfuse=False, root=ROOT)

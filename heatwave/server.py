@@ -53,6 +53,7 @@ from heatwave.agents.pipeline import (
     RunCancelledError,
     _iso,
     _parse_as_of,
+    load_flow_config,
     replan_plant_under_derogation,
     reshape_cycle_for_dashboard,
 )
@@ -817,7 +818,7 @@ def create_app(
                 "timestral_cached": w_path is not None,
                 "timestral_model": "Timestral-209M" if w_path is not None else None,
                 "copilot_model": os.environ.get("COPILOT_MODEL", "mistral-small-latest"),
-                "agent_model": os.environ.get("AGENT_MODEL", "mistral-large-latest"),
+                "agent_model": os.environ.get("AGENT_MODEL", "").strip() or (load_flow_config(repo_root / "flow" / "config.yaml").get("mistral") or {}).get("model", "mistral-large-4"),
                 "judge_model": os.environ.get("JUDGE_MODEL", "").strip() or None,
                 "active_runs": runs.active_count(),
                 "total_live_cycles": len(state.get_latest_live_cycles()),
@@ -991,6 +992,7 @@ def create_app(
         trace_id = meta.get("langfuse_trace_id")
 
         replan_report: dict[str, Any] | None = None
+        replan_error: str | None = None
         if dec == "approved" and do_replan and plant_key and as_of_utc:
             req_for_replan = {
                 "request_id": rid,
@@ -1003,14 +1005,29 @@ def create_app(
                 "max_returns_mw_72h": rec_max,
             }
             use_llm_replan = bool(body.get("use_llm", False)) and bool(_mistral_api_key(repo_root))
-            replan_report = await asyncio.to_thread(
-                replan_plant_under_derogation,
-                request_obj=req_for_replan,
-                as_of_utc=str(as_of_utc),
-                store=get_store(),
-                use_llm=use_llm_replan,
-                root=repo_root,
-            )
+            try:
+                replan_report = await asyncio.to_thread(
+                    replan_plant_under_derogation,
+                    request_obj=req_for_replan,
+                    as_of_utc=str(as_of_utc),
+                    store=get_store(),
+                    use_llm=use_llm_replan,
+                    root=repo_root,
+                )
+            except Exception as err:
+                replan_error = f"{type(err).__name__}: {err}"[:300]
+                if use_llm_replan:
+                    try:
+                        replan_report = await asyncio.to_thread(
+                            replan_plant_under_derogation,
+                            request_obj=req_for_replan,
+                            as_of_utc=str(as_of_utc),
+                            store=get_store(),
+                            use_llm=False,
+                            root=repo_root,
+                        )
+                    except Exception:
+                        replan_report = None
 
         lf_ok, lf_err = await asyncio.to_thread(
             _record_langfuse_hitl_score,
@@ -1054,6 +1071,7 @@ def create_app(
                 "ok": True,
                 "recorded": rec,
                 "replan": replan_report,
+                **({"replan_error": replan_error} if replan_error else {}),
                 "clickhouse_mirrored": ch_mirrored,
                 "current": state.get_current_decisions(),
                 "active_derogations": state.get_active_derogations(str(as_of_utc)) if as_of_utc else [],

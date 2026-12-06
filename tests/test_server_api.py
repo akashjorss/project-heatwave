@@ -17,6 +17,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ServerApiTests(unittest.TestCase):
+    def setUp(self) -> None:
+        # Keep unit tests hermetic so they never write test scores to a real Langfuse project
+        self._env_patch = mock.patch.dict(
+            os.environ,
+            {"LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""},
+            clear=False,
+        )
+        self._env_patch.start()
+
+    def tearDown(self) -> None:
+        self._env_patch.stop()
+
     def test_health_security_cors_and_static_isolation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             app = create_app(root=ROOT, data_mode="local", state_db=Path(td) / "hw.db")
