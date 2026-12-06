@@ -8,13 +8,30 @@ The demo is the "Heatwave control room" dashboard in `twin/`. It replays 14 June
 
 **Quickest, nothing to install.** Open `twin/dist/heatwave-control-room.html` in Chrome or Safari (double-click the file). Everything runs offline except the Copilotstral chat and the recording of approvals.
 
-**Full demo, with Copilotstral.** From the repository root:
+**Full real-time control room (Starlette + SSE, live runs, HITL SQLite, Copilotstral).** From the repository root:
 
 ```bash
-python3 twin/server.py
+.venv/bin/python twin/server.py [port]          # default 8777 on 127.0.0.1
+# or explicitly offline using portable data/snapshots/*.json.gz:
+.venv/bin/python -m heatwave.server 8777 --data-mode local
 ```
 
-Then open `http://127.0.0.1:8777/`. The server needs only Python 3. Copilotstral needs `MISTRAL_API_KEY` in the `.env` file at the repository root. Recording an approval into the agent flow needs the virtual environment from "Python setup" below.
+Then open `http://127.0.0.1:8777/`. The UI auto-detects `/api/health` and exposes live-run controls (with `Timestral` and `LLM` toggles, **Server-Sent Events** progress streaming, `Cancel`, and instant UI hot-swap) for **any** replay date — including 6–18 July — or `"now"` when ClickHouse is reachable. Deterministic physics mode runs without `MISTRAL_API_KEY`; live Mistral agents and Copilotstral read `MISTRAL_API_KEY` from `.env` (see `.env.example`). Operator Approve / Reject / Revoke decisions persist in `.state/heatwave.db` (SQLite WAL) + `.state/decisions.jsonl`, carry over active derogations across cycles, trigger on-demand re-planning when no precomputed branch exists, and mirror to Langfuse/ClickHouse when configured.
+
+### Post-hackathon refactor highlights (`refactor/unified-realtime`)
+
+- **Causal, pickle-free data layer (`heatwave/data_store.py`, `data/snapshots/*.json.gz`):** live ClickHouse Cloud queries (`FINAL` + `Nullable(Float64)` + `argMax`, read-only `CLICKHOUSE_TEAM_USER` by default) or cross-version portable `.json.gz` snapshots (688 KB vs 4.8 MB pandas-3.1.2 pickles). Separate columns for Energy-Charts `Load` vs RTE `eco2mix-national-cons-def` (`+902 MW` mean offset, exposed via `GET /api/data/demand-load`).
+- **Unified physics & real causal Timestral forecasting (`heatwave/physics.py`, `heatwave/forecaster.py`):** single thermal + PWR ramp/inertia engine with Europe/Paris 24h daily means, independent `q90` and `q50` optimal schedules, local `Timestral-209M` weights resolution, forward-fill-only preprocessing, and real daily probabilistic `river_flow_m3s` forecasting (replacing fabricated `±10%` bands). Removed observed `shortwave_radiation` / `rain_mm` leakage in `scripts/check_timestral_reliability.py` and `scripts/backtest.py`.
+- **Honest agent pipeline & strict guards (`heatwave/agents/`):** zero coercion retries forcing agents to apply deterministic heuristics; residual upstream Loire flow estimator preventing double-shifts (`2026-07-05`); dynamic `is_french_holiday()` calendar flags; strict sign-aware number grounding (no `0..31` integer exemption, skips opaque IDs); leak-free deterministic prose rubric + optional separate `JUDGE_MODEL`; hard R1–R6 critic running on parsed actions (not empty `[]`); strict Langfuse session verification in `flow/verify_langfuse.py`.
+- **Python 3.11 FastMCP fix (`heatwave/physics_mcp_server.py`):** uses `typing_extensions.TypedDict`.
+- **Secure Starlette + SSE API (`heatwave/server.py`):** localhost-only CORS, whitelisted static mounts (blocks `twin/tools/*.py`, `.env`, `.state/`), `POST /api/runs`, `GET /api/runs/{id}/events`, `POST /api/runs/{id}/cancel`, `GET/POST /api/decisions`, `POST /api/decisions/{id}/revoke`, `POST /api/ingest/live`.
+
+### Running the test suite
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+.venv/bin/python -m unittest agent/test_heatwave_agent.py heatwave/test_physics_mcp_server.py -v
+```
 
 **What to show.**
 

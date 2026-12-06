@@ -17,10 +17,54 @@ const C_LAND = [30, 38, 48], C_SUR = [36, 118, 132], C_DEF = [168, 88, 52], C_SE
 const mixc = (a, b, t) => { t = Math.max(0, Math.min(1, t)); return `rgb(${(a[0] + (b[0] - a[0]) * t) | 0},${(a[1] + (b[1] - a[1]) * t) | 0},${(a[2] + (b[2] - a[2]) * t) | 0})`; };
 const FONT = '-apple-system, "SF Pro Text", "Helvetica Neue", sans-serif';
 
-const D = { france: null, nat: null, fc: null, adv: null, wx: null };
-const S = { metric: 'balance', sel: null, hover: null, view: 'map', key: null, decisions: {}, bar: 'idle', choice: {}, open: {}, lastCycle: null, autoPaused: null };
-try { S.decisions = JSON.parse(localStorage.getItem('hw_decisions') || '{}'); } catch (e) { S.decisions = {}; }
-const save = () => { try { localStorage.setItem('hw_decisions', JSON.stringify(S.decisions)); } catch (e) { /* private mode */ } };
+const D = { france: null, nat: null, fc: null, adv: null, wx: null, load: null };
+const S = { metric: 'balance', sel: null, hover: null, view: 'map', key: null, auKey: null, orKey: null, decisions: {}, activeDerogs: [], bar: 'idle', choice: {}, open: {}, lastCycle: null, autoPaused: null };
+if (DATA) {
+  try { S.decisions = JSON.parse(localStorage.getItem('hw_decisions') || '{}'); } catch (e) { S.decisions = {}; }
+}
+const save = () => { if (DATA) { try { localStorage.setItem('hw_decisions', JSON.stringify(S.decisions)); } catch (e) { /* private mode */ } } };
+const horizonOf = (c, fc) => {
+  const nc = (c && c.prescription && c.prescription.national_context) || {};
+  return nc.demand_horizon_h || (c && c.horizon_h) || (c && c.demand_forecast_used && c.demand_forecast_used.t_idx && c.demand_forecast_used.t_idx.length)
+    || (fc && fc.national_demand_mw && fc.national_demand_mw.t_idx && fc.national_demand_mw.t_idx.length) || 72;
+};
+const advFingerprint = (adv) => {
+  if (!adv || !adv.cycles) return '';
+  const m = adv.meta || {};
+  return [adv.cycles.length, m.live_runs_count || 0, (m.live_as_of_utc || []).join(','), adv.cycles.map((c) => c.run_id || c.as_of_utc).join(';')].join('|');
+};
+function formatServerDecision(rec) {
+  const ts = rec.recorded_at_utc ? new Date(rec.recorded_at_utc) : null;
+  const at = ts && !isNaN(+ts) ? when(ts) : (rec.recorded_at_utc || 'recorded');
+  const note = rec.langfuse_synced ? 'recorded' : 'saved locally (SQLite)';
+  return {
+    status: rec.decision,
+    at,
+    rec: note,
+    operator: rec.operator || 'duty officer',
+    replan: rec.replan || null,
+    as_of_utc: rec.as_of_utc || null,
+    from_utc: rec.from_utc || null,
+    until_utc: rec.until_utc || null,
+    plant_key: rec.plant_key || null,
+    plant_name: rec.plant_name || null,
+    recoverable_mw_peak: rec.recoverable_mw_peak,
+  };
+}
+async function syncDecisionsFromServer() {
+  if (DATA) return;
+  try {
+    const r = await fetch('/api/decisions', { cache: 'no-store' });
+    if (!r.ok) return;
+    const j = await r.json();
+    const next = {};
+    for (const [rid, rec] of Object.entries(j.current || {})) next[rid] = formatServerDecision(rec);
+    const changed = JSON.stringify(next) !== JSON.stringify(S.decisions);
+    S.decisions = next;
+    S.activeDerogs = j.active_derogations || [];
+    if (changed) { S.key = null; S.auKey = null; S.orKey = null; }
+  } catch (e) { /* offline fallback */ }
+}
 const tw = () => window.__twin;
 const lerp = (arr, x) => { if (!arr) return null; const i = Math.max(0, Math.min(arr.length - 1.001, x)), a = Math.floor(i), b = Math.min(arr.length - 1, a + 1), f = i - a; const va = arr[a], vb = arr[b]; return va == null ? vb : vb == null ? va : va * (1 - f) + vb * f; };
 const fmt = (v, d = 0) => (v == null || isNaN(v) ? '--' : Number(v).toLocaleString('en-GB', { maximumFractionDigits: d, minimumFractionDigits: d }));
@@ -38,10 +82,64 @@ const isKeep = (a) => /KEEP|NO_ACTION|MAINTAIN|MONITOR|HOLD/i.test(a.action || '
 async function loadAll() {
   if (!D.france) D.france = await getJSON('france', '../assets/france.json');
   if (!D.nat) { D.nat = await getJSON('national', '../data/national.json'); if (D.nat) prepNational(); }
+  if (!DATA && !D.load) {
+    const dl = await getJSON('demand_load', '/api/data/demand-load');
+    if (dl && Array.isArray(dl.load_mw) && dl.load_mw.length) D.load = dl;
+  }
   const fc = await getJSON('forecasts', '../data/forecasts.json'); if (fc && fc.cycles) D.fc = fc;
   if (!D.wx) D.wx = await getJSON('weather', '../data/weather.json');
-  const adv = await getJSON('advisories', '../data/advisories.json'); if (adv && adv.cycles && (!D.adv || adv.cycles.length !== D.adv.cycles.length)) { D.adv = adv; S.key = null; S.auKey = null; }
+  const adv = await getJSON('advisories', '../data/advisories.json');
+  if (adv && adv.cycles && advFingerprint(adv) !== advFingerprint(D.adv)) {
+    D.adv = adv; S.key = null; S.auKey = null; S.orKey = null;
+  }
+  if (!DATA) await syncDecisionsFromServer();
   layout();
+}
+function mergeLiveCycleIntoState(cyc) {
+  if (!cyc || !cyc.as_of_utc) return;
+  if (!D.adv) D.adv = { meta: {}, cycles: [] };
+  const idx = D.adv.cycles.findIndex((x) => x.as_of_utc === cyc.as_of_utc);
+  const stamped = Object.assign({ origin_kind: 'live_run' }, cyc);
+  if (idx >= 0) {
+    const prev = D.adv.cycles[idx];
+    if (prev && prev.origin_kind !== 'live_run' && !stamped.saved_cycle_summary) {
+      stamped.saved_cycle_summary = { headline: prev.headline, risk_level: prev.risk_level, tension_level: (prev.tension || {}).level };
+    }
+    D.adv.cycles[idx] = stamped;
+  } else {
+    D.adv.cycles.push(stamped);
+    D.adv.cycles.sort((a, b) => (a.t_idx - b.t_idx) || String(a.as_of_utc).localeCompare(String(b.as_of_utc)));
+  }
+  D.adv.meta = D.adv.meta || {};
+  D.adv.meta.live_runs_count = D.adv.cycles.filter((x) => x.origin_kind === 'live_run').length;
+  D.adv.meta.live_as_of_utc = D.adv.cycles.filter((x) => x.origin_kind === 'live_run').map((x) => x.as_of_utc).sort();
+
+  // Hot-swap live Timestral forecast curves into D.fc when present
+  if (stamped.used_live_timestral && stamped.demand_forecast_used && stamped.river_temp_forecast_used && stamped.river_flow_forecast_used && D.fc) {
+    const slr = (stamped.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || '')) || {};
+    const cv = slr.curves || {};
+    const fcEntry = {
+      t_idx: stamped.t_idx,
+      as_of_utc: stamped.as_of_utc,
+      origin_kind: 'live_run',
+      model: slr.forecast_model || 'Timestral-209M',
+      national_demand_mw: stamped.demand_forecast_used,
+      saint_laurent: {
+        river_temp_c: stamped.river_temp_forecast_used,
+        river_flow_m3s: stamped.river_flow_forecast_used,
+        heating_c: {
+          t_idx: stamped.river_temp_forecast_used.t_idx || stamped.demand_forecast_used.t_idx || [],
+          q10: cv.heating_q10_c || (cv.baseline && cv.baseline.heating_q10_c) || [],
+          q50: cv.heating_q50_c || (cv.baseline && cv.baseline.heating_q50_c) || [],
+          q90: cv.heating_q90_c || (cv.baseline && cv.baseline.heating_q90_c) || [],
+        },
+      },
+    };
+    const fi = D.fc.cycles.findIndex((x) => x.as_of_utc === stamped.as_of_utc);
+    if (fi >= 0) D.fc.cycles[fi] = fcEntry;
+    else { D.fc.cycles.push(fcEntry); D.fc.cycles.sort((a, b) => a.t_idx - b.t_idx); }
+  }
+  S.key = null; S.auKey = null; S.orKey = null;
 }
 function prepNational() {
   const n = D.nat;
@@ -300,10 +398,12 @@ function reviewHtml(c, open) {
   body += '<ul>' + cor.map((x) => `<li><em>${dayWord(x.date)}</em>: demand x ${x.factor}. ${esc(x.reason || '')} Peak (median) ${gw(x.day_peak_q50_mw_before)} to ${gw(x.day_peak_q50_mw_after)} GW.</li>`).join('') + '</ul>';
   if (hd.length) body += `<div class="kv">${hd.map((d) => `<span>Error on ${dayWord(d)}, hindsight</span><span>${fmt(hs[d].mae_before_mw)} to ${fmt(hs[d].mae_after_mw)} MW</span>`).join('')}</div>`;
   if (open && r.demand_before_review && c.demand_forecast_used) {
-    const b = r.demand_before_review, u = c.demand_forecast_used, a = D.nat && D.nat.national.demand_mw;
+    const b = r.demand_before_review, u = c.demand_forecast_used;
+    const useLoad = !!(D.load && D.load.load_mw);
+    const a = useLoad ? D.load.load_mw : (D.nat && D.nat.national.demand_mw);
     const ser = [{ t: b.t_idx, v: b.q50, col: T.forecast, dash: '5 3', label: 'Timestral, before review' }, { t: u.t_idx, v: u.q50, col: T.simulated, label: 'after review' }];
-    if (a) ser.unshift({ t: b.t_idx, v: b.t_idx.map((t) => a[t] ?? null), col: T.measured, label: 'measured (hindsight)' });
-    body += svgChart(ser, { k: 1e-3, dec: 0, band: { t: u.t_idx, lo: u.q10, hi: u.q90, label: '8 in 10 band after review' } }) + '<div class="stat">National demand, GW (median).</div>';
+    if (a) ser.unshift({ t: b.t_idx, v: b.t_idx.map((t) => a[t] ?? null), col: T.measured, label: useLoad ? 'measured Load (Energy-Charts)' : 'measured éCO2mix cons-def (hindsight)' });
+    body += svgChart(ser, { k: 1e-3, dec: 0, band: { t: u.t_idx, lo: u.q10, hi: u.q90, label: '8 in 10 band after review' } }) + `<div class="stat">National demand, GW (median; ${useLoad ? 'Energy-Charts Load matches Timestral target series' : 'note: éCO2mix cons-def averages +0.9 GW above Energy-Charts Load'}).</div>`;
   }
   const tot = c.trace && c.trace.scores ? c.trace.scores : {};
   return fold('c' + c.t_idx + 'f', 'Demand forecast review', `${cor.length} day${cor.length > 1 ? 's' : ''} corrected${tot.demand_error_before_review_mw != null ? `, error ${fmt(tot.demand_error_before_review_mw)} to ${fmt(tot.demand_error_after_review_mw)} MW` : ''}`, body, 'hl');
@@ -311,7 +411,7 @@ function reviewHtml(c, open) {
 function plantAgentHtml(rep, id, open, title = 'Saint-Laurent plant agent') {
   if (!rep || !rep.decision) return '';
   const dcs = rep.decision, cf = rep.counterfactuals_tested || [], res = dcs.result || {};
-  let body = `<p><em>${esc(actWords(dcs.action))}</em> at ${fmt(dcs.power_pct)}% of available power${dcs.start_hour_offset != null ? ', from hour ' + dcs.start_hour_offset : ''}. Decided by the ${esc(dcs.decided_by || 'plant agent')}${dcs.verified_by_code ? ', checked by code' : ''}.${res.max_daily_heating_q90_c != null ? ` Highest daily heating, 1 in 10 case: ${Number(res.max_daily_heating_q90_c).toFixed(2)} °C against a limit of ${fmt(res.limit_daily_mean_heating_c, 1)} °C.` : ''}</p>`;
+  let body = `<p><em>${esc(actWords(dcs.action))}</em> at ${fmt(dcs.power_pct, dcs.power_pct % 1 ? 1 : 0)}% of installed capacity${dcs.start_hour_offset != null ? ', from hour ' + dcs.start_hour_offset : ''}. Decided by ${esc(dcs.decided_by || 'plant agent')}${dcs.verified_by_code ? ', checked by code' : ''}.${res.max_daily_heating_q90_c != null ? ` Highest daily heating, 1 in 10 case: ${Number(res.max_daily_heating_q90_c).toFixed(2)} °C against a limit of ${fmt(res.limit_daily_mean_heating_c, 1)} °C.` : ''}</p>`;
   if (cf.length) body += `<div class="reqt">Simulations the agent ran</div><div class="kv">${cf.map((x) => `<span>${fmt(x.power_pct)}% from hour ${x.start_hour_offset ?? 0}</span><span>${x.max_daily_heating_q90_c != null ? Number(x.max_daily_heating_q90_c).toFixed(2) + ' °C' : '--'} ${x.complies_at_q90 ? 'within limit' : 'over limit'}${x.lost_mwh_vs_published_plan ? ', ' + fmt(x.lost_mwh_vs_published_plan) + ' MWh lost' : ''}</span>`).join('')}</div>`;
   const cv = rep.curves;
   if (open && cv && cv.baseline && cv.decision) {
@@ -339,7 +439,7 @@ function renderSite(i) {
   const notices = Object.values(latest).filter((n) => !/annul/i.test(n.status || '') && Date.parse(n.end) > now && Date.parse(n.start) < now + 72 * 3600e3 && n.available_mw < 900).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
   const dt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   box.innerHTML =
-    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct)}%</em> of available power, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
+    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct, rep.decision.power_pct % 1 ? 1 : 0)}%</em> of installed capacity, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
     fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant.</p>') +
     fold('s3', 'EDF notices', notices.length ? notices.length + ' in the next 72 h' : 'none in the next 72 h', notices.length ? '<ul>' + notices.map((n) => `<li><em>${esc(n.unit)}</em> at ${fmt(n.available_mw)} MW, ${dt(n.start)} to ${dt(n.end)}${n.cause ? ' (' + esc(n.cause) + ')' : ''}</li>`).join('') + '</ul>' : '<p>Both reactors are declared fully available.</p>') +
     (() => { const fr = flowReview(c); if (!fr) return ''; const sh = flowShift(fr), ev = fr.evidence || {}, hs = fr.hindsight || {}, co = fr.correction || {}, b3 = co.first_day_flow_q10_q50_q90_before_m3s, a3 = co.first_day_flow_q10_q50_q90_after_m3s;
@@ -362,42 +462,92 @@ function renderAudit(i) {
     const sum = reqs.length ? (pend ? `${pend} derogation request${pend > 1 ? 's' : ''} to approve` : `${reqs.length} request${reqs.length > 1 ? 's' : ''} decided`) : need ? (dec ? (dec.status === 'approved' ? 'approved' : 'rejected') : 'needs your approval') : red ? `${red} site${red > 1 ? 's' : ''} reduced by notice` : 'no change';
     const dtu = (x) => (/^\d{4}-/.test(String(x)) ? new Date(x).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : esc(x));
     const reqHtml = reqs.map((r) => { const d = S.decisions[r.request_id], br = (c.branches || {})[r.request_id], out = d && br ? (d.status === 'approved' ? br.if_approved : br.if_rejected) : null;
+      const liveReplan = d && d.status === 'approved' && d.replan ? d.replan : null;
+      const recLabel = d && d.rec ? (d.rec === 'recorded' ? 'Recorded in SQLite, JSONL, and Langfuse.' : d.rec === 'sending' ? 'Recording...' : d.rec === 'revoking' ? 'Revoking...' : d.rec.startsWith('saved') ? 'Persisted in SQLite + JSONL decision log.' : 'Not recorded: ' + esc(d.rec)) : '';
       return `<div class="req${d ? ' done' : ''}"><div class="reqh"><b>${esc(plantName(r.plant_key))}</b><span>${(r.units || []).map(esc).join(', ')}</span></div>
         <div class="reqn">Would return <em>${fmt(mwOf(r))} MW</em> at the demand peak${mwMax(r) != null && mwMax(r) !== mwOf(r) ? ', up to ' + fmt(mwMax(r)) + ' MW within 72 h' : ''}. From ${dtu(r.from_utc)}${r.until_utc ? ' until ' + dtu(r.until_utc) : ''}.</div>
         ${S.open['r' + r.request_id] ? `<div class="reqw">${esc(r.rationale || '')}</div>` : `<a data-why="r${esc(r.request_id)}">Why</a>`}
-        ${d ? `<div class="stat"><b style="color:var(--text-1)">${d.status === 'approved' ? 'Approved' : 'Rejected'}</b> by the duty officer, ${esc(d.at)}. <a data-undo="${esc(r.request_id)}">Undo</a>${d.rec ? `<br><span class="rec${d.rec === 'recorded' ? '' : ' err'}">${d.rec === 'recorded' ? 'Recorded in Langfuse and in the decision log.' : d.rec === 'sending' ? 'Recording...' : 'Not recorded: ' + esc(d.rec)}</span>` : ''}</div>${out ? `<div class="branch ${d.status}"><b>${esc(out.headline || '')}</b>${(out.plant_actions || []).map((pa) => `<div class="site"><b>${esc(plantName(pa.plant_key))}</b>: <span class="w">${esc(actLine(pa))}</span></div>`).join('')}${out.plant_report && out.plant_report.summary ? `<p>${esc(out.plant_report.summary)}</p>` : ''}</div>` : ''}` : `<div class="mini"><button class="primary" data-ok="${esc(r.request_id)}">Approve</button><button data-no="${esc(r.request_id)}">Reject</button></div>`}</div>`; }).join('');
+        ${d ? `<div class="stat"><b style="color:var(--text-1)">${d.status === 'approved' ? 'Approved' : 'Rejected'}</b> by ${esc(d.operator || 'the duty officer')}, ${esc(d.at)}. <a data-undo="${esc(r.request_id)}">Undo / revoke</a>${recLabel ? `<br><span class="rec${/recorded|Persisted|Recording|Revoking/.test(recLabel) ? '' : ' err'}">${recLabel}</span>` : ''}</div>${out ? `<div class="branch ${d.status}"><b>${esc(out.headline || '')}</b>${(out.plant_actions || []).map((pa) => `<div class="site"><b>${esc(plantName(pa.plant_key))}</b>: <span class="w">${esc(actLine(pa))}</span></div>`).join('')}${out.plant_report && out.plant_report.summary ? `<p>${esc(out.plant_report.summary)}</p>` : ''}</div>` : ''}${liveReplan ? `<div class="branch approved"><b>On-demand live re-plan (${esc(liveReplan.plant_name || r.plant_key)})</b><p>${esc(liveReplan.summary || 'Environmental curtailment lifted for this window.')}</p></div>` : ''}` : `<div class="mini"><button class="primary" data-ok="${esc(r.request_id)}">${!DATA && !br ? 'Approve & re-plan' : 'Approve'}</button><button data-no="${esc(r.request_id)}">Reject</button></div>`}</div>`; }).join('');
     const tenLine = ten ? `<span>Grid tension</span><span>${esc(String(ten.level || '').replace(/^./, (x) => x.toUpperCase()))}</span>` : '';
     const aps = c.approval_summary && c.approval_summary.if_all_approved;
     const sites = acts.slice().sort((x, y) => (isKeep(x) ? 1 : 0) - (isKeep(y) ? 1 : 0)).map((a) => `<div class="site"><b>${esc(plantName(a.plant_key))}</b>: <span class="w">${esc(actLine(a))}</span>${a.rationale ? '<br>' + esc(a.rationale) : ''}</div>`).join('');
     const slr = (c.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || ''));
-    const b = `<p>${esc(c.headline || '')}</p>${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}
-      ${tensionHtml(c)}${reviewHtml(c, !!S.open['c' + c.t_idx + 'f'])}${flowReview(c) ? `<div class="stat">River flow forecast, checked by the Saint-Laurent agent: ${esc(flowReview(c).verdict || (flowShift(flowReview(c)) != null ? shiftWords(flowShift(flowReview(c))) : 'kept'))}</div>` : ''}${plantAgentHtml(slr, 'c' + c.t_idx + 'p', !!S.open['c' + c.t_idx + 'p'])}
+    const hH = horizonOf(c, cycleAt(D.fc, c.t_idx));
+    const isLive = c.origin_kind === 'live_run';
+    const provTag = isLive ? `<i class="taglive">LIVE RUN</i>` : `<i class="tagcached">CACHED</i>`;
+    const carried = c.active_derogations_applied || [];
+    const carriedHtml = carried.length ? `<div class="carried"><b>Carried-over active derogation${carried.length > 1 ? 's' : ''}:</b> ${carried.map((x) => `${esc(plantName(x.plant_key || x.plant_name))} (until ${dtu(x.until_utc || '72 h')})`).join(', ')}</div>` : '';
+    const hva = c.heuristic_vs_agent;
+    const hvaHtml = hva ? `<div class="stat">Provenance: <em>${esc(c.data_source || 'snapshot')}</em>${c.execution_mode ? ' · ' + esc(c.execution_mode) : ''} · demand check: <em>${esc(hva.demand_calendar || 'n/a')}</em> · flow check: <em>${esc(hva.upstream_flow || 'n/a')}</em>.</div>` : '';
+    const b = `<p>${esc(c.headline || '')}</p>${hvaHtml}${carriedHtml}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}
+      ${tensionHtml(c)}${reviewHtml(c, !!S.open['c' + c.t_idx + 'f'])}${flowReview(c) ? `<div class="stat">River flow forecast, checked by the Saint-Laurent agent: ${esc(flowReview(c).verdict || flowReview(c).flow_review || (flowShift(flowReview(c)) != null ? shiftWords(flowShift(flowReview(c))) : 'kept'))}</div>` : ''}${plantAgentHtml(slr, 'c' + c.t_idx + 'p', !!S.open['c' + c.t_idx + 'p'])}
       ${reqs.length ? `<div class="reqs"><div class="reqt">Derogation requests to the nuclear safety authority (ASN)</div>${reqHtml}${aps ? `<div class="stat">If all are approved: ${fmt(aps.returns_mw_at_demand_peak)} MW back at the demand peak; offline for environmental constraints at the peak goes from ${fmt(aps.environmental_offline_at_peak_mw_before)} to ${fmt(aps.environmental_offline_at_peak_mw_after)} MW.</div>` : ''}</div>` : ''}
-      <div class="kv">${tenLine}<span>Peak demand, next 72 h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
+      <div class="kv">${tenLine}<span>Peak demand, next ${hH} h (forecast)</span><span>${gw(nc.peak_demand_q50_mw)} GW, up to ${gw(nc.peak_demand_q90_mw)}</span>
         <span>Nuclear offline (EDF notices)</span><span>${gw(nc.offline_nuclear_remit_mw)} GW</span>
         ${nc.offline_environmental_remit_mw != null ? `<span>of which environmental constraints</span><span>${gw(nc.offline_environmental_remit_mw)} GW</span>` : ''}
         ${nc.day_ahead_price_published && nc.day_ahead_price_published.peak_eur_mwh != null ? `<span>Day-ahead price, peak (published)</span><span>${fmt(nc.day_ahead_price_published.peak_eur_mwh)} €/MWh</span>` : ''}</div>
       ${fold('c' + c.t_idx + 's', 'By site', acts.length + ' site' + (acts.length === 1 ? '' : 's'), sites || '<p>No action.</p>')}
-      ${fold('c' + c.t_idx + 'k', 'Checks', (crit.warnings || []).length + ' warning' + ((crit.warnings || []).length === 1 ? '' : 's'), '<ul>' + ((crit.warnings || []).map((w) => `<li>${esc(w)}</li>`).join('') || '<li>No warnings.</li>') + '</ul>')}
+      ${fold('c' + c.t_idx + 'k', 'Checks', (crit.warnings || []).length + ' warning' + ((crit.warnings || []).length === 1 ? '' : 's') + ((crit.blocking_issues || []).length ? ', ' + crit.blocking_issues.length + ' blocking' : ''), '<ul>' + (((crit.blocking_issues || []).map((w) => `<li style="color:var(--risk-critical)"><b>BLOCKING:</b> ${esc(w)}</li>`).join('')) + ((crit.warnings || []).map((w) => `<li>${esc(w)}</li>`).join('')) || '<li>No warnings.</li>') + '</ul>')}
       ${stressHtml(c)}
       ${fold('c' + c.t_idx + 't', 'Trade-off', '', `<p>${esc(rx.tradeoff_summary || '')}</p>`)}
-      ${fold('c' + c.t_idx + 'a', 'Audit trail', c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', `<p>Forecast: ${esc((D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Agents: Mistral Large 4${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(0) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}`)}
+      ${fold('c' + c.t_idx + 'a', 'Audit trail', c.trace && c.trace.langfuse_trace_id ? 'trace ' + String(c.trace.langfuse_trace_id).slice(0, 8) : '', `<p>Forecast: ${esc(c.forecasts_source || (D.fc && D.fc.meta && D.fc.meta.model) || 'Timestral')}. Origin: ${isLive ? 'live run (' + esc(c.run_id || 'local') + ')' : 'cached replay'}${c.trace && c.trace.latency_ms ? ', ' + (c.trace.latency_ms / 1000).toFixed(1) + ' s' : ''}${c.trace && c.trace.output_tokens ? ', ' + fmt((c.trace.input_tokens || 0) + c.trace.output_tokens) + ' tokens' : ''}.</p>${c.trace && c.trace.langfuse_trace_id ? `<p>Langfuse trace ${esc(c.trace.langfuse_trace_id)}</p>` : ''}${traceLink(c) ? `<p>${traceLink(c)}</p>` : ''}`)}
       ${reqs.length ? '' : need ? (dec ? `<div class="stat">${dec.status === 'approved' ? 'Approved' : 'Rejected'} by the duty officer, ${esc(dec.at)}. <a data-undo="${esc(id)}">Undo</a></div>` : `<div class="mini"><button class="primary" data-ok="${esc(id)}">Approve</button><button data-no="${esc(id)}">Reject</button></div>`) : '<div class="stat">Logged automatically: no new change to plant output was requested, so no approval is needed.</div>'}`;
-    return fold('c' + c.t_idx, `<i class="rd" style="display:inline-block;background:${RISK[risk]};margin-right:8px"></i>${when(new Date(c.as_of_utc))}${c === cur && i - c.t_idx <= 24 ? '<i class="tagnow" style="font-style:normal">CURRENT</i>' : ''}`, sum, b, 'cyc' + (c === cur ? ' now' : ''));
+    return fold('c' + c.t_idx, `<i class="rd" style="display:inline-block;background:${RISK[risk]};margin-right:8px"></i>${when(new Date(c.as_of_utc))}${provTag}${c === cur && i - c.t_idx <= 24 ? '<i class="tagnow" style="font-style:normal">CURRENT</i>' : ''}`, sum, b, 'cyc' + (c === cur ? ' now' : '') + (isLive ? ' live' : ''));
   }).join('') : '<p class="stat" style="padding:14px 0">No decision cycle yet at this point of the replay.</p>';
   wireFolds(body);
-  const isReq = (id) => D.adv.cycles.some((c) => requestsOf(c).some((r) => r.request_id === id));
+  const findReqCycle = (id) => {
+    for (const c of D.adv.cycles) {
+      const rq = requestsOf(c).find((r) => r.request_id === id);
+      if (rq) return { c, rq };
+    }
+    return null;
+  };
   const decide = (id, status) => {
-    S.decisions[id] = { status, at: when(dateAt(tw().cur.i)) }; save(); S.auKey = null;
-    if (DATA || !isReq(id)) return;
+    const hit = findReqCycle(id);
+    S.decisions[id] = { status, at: when(dateAt(tw().cur.i)), operator: 'duty officer' }; save(); S.auKey = null; S.orKey = null;
+    if (DATA || !hit) return;
+    const needsReplan = status === 'approved' && !(hit.c.branches && hit.c.branches[id] && hit.c.branches[id].if_approved);
     S.decisions[id].rec = 'sending';
-    fetch('/api/decision', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ request_id: id, decision: status, operator: 'duty officer', note: 'from the control room' }) })
-      .then((r) => r.json()).then((j) => { if (S.decisions[id]) { S.decisions[id].rec = j.ok ? 'recorded' : (j.error || 'error'); save(); S.auKey = null; } })
-      .catch((e) => { if (S.decisions[id]) { S.decisions[id].rec = String(e.message || e); save(); S.auKey = null; } });
+    fetch('/api/decisions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ request_id: id, decision: status, operator: 'duty officer', note: 'from the control room', replan: needsReplan }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok && j.recorded) {
+          S.decisions[id] = formatServerDecision(j.recorded);
+          if (j.active_derogations) S.activeDerogs = j.active_derogations;
+        } else if (S.decisions[id]) {
+          S.decisions[id].rec = j.error || 'error';
+        }
+        S.auKey = null; S.orKey = null;
+      })
+      .catch((e) => { if (S.decisions[id]) { S.decisions[id].rec = String(e.message || e); S.auKey = null; S.orKey = null; } });
+  };
+  const revoke = (id) => {
+    if (DATA) { delete S.decisions[id]; save(); S.auKey = null; S.orKey = null; return; }
+    if (S.decisions[id]) { S.decisions[id].rec = 'revoking'; S.auKey = null; }
+    fetch('/api/decisions/' + encodeURIComponent(id) + '/revoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ operator: 'duty officer', note: 'revoked from control room UI' }),
+    })
+      .then((r) => r.json())
+      .then((j) => {
+        if (j.ok) {
+          delete S.decisions[id];
+          if (j.active_derogations) S.activeDerogs = j.active_derogations;
+        } else if (S.decisions[id]) {
+          S.decisions[id].rec = j.error || 'revoke failed';
+        }
+        S.auKey = null; S.orKey = null;
+      })
+      .catch((e) => { if (S.decisions[id]) { S.decisions[id].rec = String(e.message || e); S.auKey = null; } });
   };
   for (const el of body.querySelectorAll('[data-ok]')) el.onclick = () => decide(el.dataset.ok, 'approved');
   for (const el of body.querySelectorAll('[data-no]')) el.onclick = () => decide(el.dataset.no, 'rejected');
-  for (const el of body.querySelectorAll('[data-undo]')) el.onclick = () => { delete S.decisions[el.dataset.undo]; save(); S.auKey = null; };
+  for (const el of body.querySelectorAll('[data-undo]')) el.onclick = () => revoke(el.dataset.undo);
   for (const el of body.querySelectorAll('[data-why]')) el.onclick = () => { S.open[el.dataset.why] = true; S.auKey = null; };
 }
 function renderStatus(i) {
@@ -413,14 +563,14 @@ function copilotContext() {
   const t = tw(), i = t.cur.i, rp = t.replay, c = cycleAt(D.adv, i), fc = cycleAt(D.fc, i), n = D.nat, r1 = (v, d = 1) => (v == null ? null : +Number(v).toFixed(d));
   const mx = (a) => (a && a.length ? Math.max(...a) : null), mn = (a) => (a && a.length ? Math.min(...a) : null), sl = fc && fc.saint_laurent;
   return {
-    replay_time_paris: when(dateAt(i)), note: 'This is a replay of June 2026, shown as if live.', view: S.view === 'twin' ? 'Saint-Laurent B plant view' : 'France map',
-    national: n ? { demand_gw_measured: r1(lerp(n.national.demand_mw, i) / 1000), nuclear_available_gw_from_edf_notices: r1(lerp(n.avail, i) / 1000), nuclear_installed_gw: r1(n.installed / 1000), day_ahead_price_eur_mwh: r1(lerp(n.national.price_eur_mwh, i), 0) } : null,
+    replay_time_paris: when(dateAt(i)), note: 'Replay of June–July 2026 heatwave window (with optional live server runs).', view: S.view === 'twin' ? 'Saint-Laurent B plant view' : 'France map',
+    national: n ? { demand_gw_eco2mix_cons_def: r1(lerp(n.national.demand_mw, i) / 1000), demand_gw_energy_charts_load: D.load && D.load.load_mw ? r1(lerp(D.load.load_mw, i) / 1000) : null, nuclear_available_gw_from_edf_notices: r1(lerp(n.avail, i) / 1000), nuclear_installed_gw: r1(n.installed / 1000), day_ahead_price_eur_mwh: r1(lerp(n.national.price_eur_mwh, i), 0) } : null,
     fleet_sites_below_full_availability: n ? n.plants.map((p) => ({ site: p.name, available_mw: Math.round(lerp(p.avail_mw, i)), installed_mw: p.installed_mw })).filter((p) => p.available_mw < p.installed_mw - 20).sort((a, b) => (b.installed_mw - b.available_mw) - (a.installed_mw - a.available_mw)) : [],
     saint_laurent: { river: 'Loire', reactors: '2 x 915 MW, cooling towers', loire_temperature_c_measured_6km_downstream: r1(lerp(rp.river_temp_c, i)), loire_flow_m3s_measured_at_orleans: r1(lerp(rp.river_flow_m3s, i)), air_temperature_c_weather_model: r1(lerp(rp.air_temp_c, i)),
       available_power_mw: { B1: Math.round(lerp(rp.unit_avail_mw.B1, i)), B2: Math.round(lerp(rp.unit_avail_mw.B2, i)) }, what_if_plant_output_pct: Math.round(t.cur.what * 100),
       river_heating_by_plant_c_simulated: r1(t.heating(i, t.cur.what), 2), heating_limit_c: 1.0, regulation: 'River heating at most 1.0 C as a daily mean (ASN decision 2015-DC-0498, EDF open data); no absolute temperature limit is listed for this plant. Heating is simulated with a simple heat balance, not measured.',
-      forecast_next_72h_timestral: sl ? { loire_temperature_c_max_median: r1(mx(sl.river_temp_c.q50)), loire_temperature_c_max_1_in_10: r1(mx(sl.river_temp_c.q90)), loire_flow_m3s_min_median: r1(mn(sl.river_flow_m3s.q50)), loire_flow_m3s_min_1_in_10: r1(mn(sl.river_flow_m3s.q10)), heating_c_max_median: r1(mx(sl.heating_c.q50), 2), heating_c_max_1_in_10: r1(mx(sl.heating_c.q90), 2) } : null },
-    demand_forecast_next_72h_timestral: fc && fc.national_demand_mw ? { peak_gw_median: r1(mx(fc.national_demand_mw.q50) / 1000), peak_gw_1_in_10: r1(mx(fc.national_demand_mw.q90) / 1000) } : null,
+      forecast_timestral: sl ? { horizon_h: sl.river_temp_c.t_idx.length, loire_temperature_c_max_median: r1(mx(sl.river_temp_c.q50)), loire_temperature_c_max_1_in_10: r1(mx(sl.river_temp_c.q90)), loire_flow_m3s_min_median: r1(mn(sl.river_flow_m3s.q50)), loire_flow_m3s_min_1_in_10: r1(mn(sl.river_flow_m3s.q10)), heating_c_max_median: r1(mx(sl.heating_c.q50), 2), heating_c_max_1_in_10: r1(mx(sl.heating_c.q90), 2) } : null },
+    demand_forecast_timestral: fc && fc.national_demand_mw ? { horizon_h: horizonOf(c, fc), target_series: 'energy_charts_public_power.Load', peak_gw_median: r1(mx(fc.national_demand_mw.q50) / 1000), peak_gw_1_in_10: r1(mx(fc.national_demand_mw.q90) / 1000) } : null,
     agents_latest_cycle: c ? { issued_paris: when(new Date(c.as_of_utc)), fleet_level: c.risk_level, headline: c.headline, offline_nuclear_gw: r1((c.prescription.national_context || {}).offline_nuclear_remit_mw / 1000), offline_environmental_constraints_gw: r1((c.prescription.national_context || {}).offline_environmental_remit_mw / 1000),
       recommendations_by_site: actionsOf(c).map((a) => ({ site: plantName(a.plant_key), recommendation: actLine(a), why: a.rationale })), checks_warnings: ((c.critic || {}).warnings || []).slice(0, 4), human_approval: needsApproval(c) ? 'needed' : 'not needed: no new change to plant output was requested' } : null,
     glossary: { measured: 'sensor or operator data', forecast: 'Timestral time-series model, median and 8 in 10 band', simulated: 'computed by a simple model, not measured', EDF_notice: 'outage or reduction published by EDF' },
@@ -454,53 +604,169 @@ const flowReview = (c) => (c && c.flow_forecast_review) || null;
 const flowShift = (fr) => (fr && fr.correction && fr.correction.shift_pct != null ? fr.correction.shift_pct : null);
 const shiftWords = (p) => `${p < 0 ? 'lowered' : 'raised'} ${Math.abs(p).toFixed(Math.abs(p) < 10 ? 1 : 0).replace(/\.0$/, '')}%`;
 
-// ------------------------------------------------------------------ live agent run (real Mistral calls now, traced in Langfuse as they happen)
-const LIVE = { st: { state: 'idle' }, timer: null };
-const LIVE_ON = new URLSearchParams(location.search).has('live'); // live runs are off unless the page is opened with ?live=1
-const LIVE_API = location.protocol.startsWith('http') ? '/api/live' : 'http://127.0.0.1:8777/api/live';
-function liveHtml() {
-  const s = LIVE.st, link = s.trace_url || s.session_url;
-  if (s.state === 'running') return `<span class="lv on"><i></i>Agents running live for ${esc(s.date)}: ${s.elapsed_s} s</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Watch in Langfuse</a>` : ''}`;
-  if (s.state === 'done') return `<span class="lv">Live run finished in ${s.elapsed_s} s</span>${link ? `<a href="${esc(link)}" target="_blank" rel="noopener">Open the trace in Langfuse</a>` : ''}<button id="orRun" class="sec">Run again</button>`;
-  if (s.state === 'failed') return `<span class="lv" style="color:var(--risk-critical)">Live run failed${s.log && s.log.length ? ': ' + esc(s.log[s.log.length - 1].slice(0, 80)) : ''}</span><button id="orRun" class="sec">Retry</button>`;
-  if (s.state === 'offline') return '<span class="lv">Live runs need the local server (python3 twin/server.py)</span>';
-  return '<span class="lv">Saved run shown.</span><button id="orRun" class="sec">Run the agents live now</button>';
+// ------------------------------------------------------------------ live agent run (Starlette + SSE, hot-swaps UI, persists in SQLite)
+const LIVE = {
+  serverOk: false,
+  health: null,
+  state: 'idle', // idle | running | done | failed | cancelled
+  runId: null,
+  date: null,
+  step: '',
+  detail: '',
+  elapsed: 0,
+  traceUrl: '',
+  runTimestral: false,
+  useLlm: false,
+  es: null,
+  ingestMsg: '',
+};
+async function checkServerHealth() {
+  if (DATA || !location.protocol.startsWith('http')) { LIVE.serverOk = false; return; }
+  try {
+    const r = await fetch('/api/health', { cache: 'no-store' });
+    if (!r.ok) { LIVE.serverOk = false; return; }
+    LIVE.health = await r.json();
+    LIVE.serverOk = !!LIVE.health.ok;
+    if (LIVE.useLlm === false && LIVE.health.mistral_configured && LIVE.state === 'idle' && !LIVE._userToggledLlm) {
+      LIVE.useLlm = true;
+    }
+    S.orKey = null;
+  } catch (e) { LIVE.serverOk = false; }
 }
-async function livePoll() {
-  try { LIVE.st = await (await fetch(LIVE_API)).json(); } catch (e) { LIVE.st = { state: 'offline' }; }
-  const box = $('orLive'); if (box) { box.innerHTML = liveHtml(); wireLive(); }
-  if (LIVE.st.state !== 'running' && LIVE.timer) { clearInterval(LIVE.timer); LIVE.timer = null; }
+function updateLiveBox() {
+  const box = $('orLive');
+  if (box) { box.innerHTML = liveHtml(); wireLive(); }
+}
+function liveHtml() {
+  if (!LIVE.serverOk) return '';
+  const h = LIVE.health || {}, link = safeUrl(LIVE.traceUrl);
+  const srcChip = `<span class="lchip">${esc(h.data_source === 'clickhouse' ? 'ClickHouse live' : 'Local snapshot')}</span>`;
+  if (LIVE.state === 'running') {
+    const stepTxt = LIVE.step ? ` · ${esc(LIVE.step)}` : '';
+    return `<span class="lv on"><i></i>Running ${esc(LIVE.date)}${stepTxt} (${Math.round(LIVE.elapsed)} s)</span>`
+      + (LIVE.detail ? `<span class="lvsub" title="${esc(LIVE.detail)}">${esc(LIVE.detail.slice(0, 72))}</span>` : '')
+      + `<button id="orCancel" class="sec danger">Cancel</button>`;
+  }
+  const tsChk = `<label class="ltog" title="${h.timestral_cached ? 'Run local Timestral-209M live instead of cached pack' : 'Timestral weights not cached locally'}"><input id="chkTs" type="checkbox" ${LIVE.runTimestral ? 'checked' : ''} ${h.timestral_cached ? '' : 'disabled'}>Timestral</label>`;
+  const llmChk = `<label class="ltog" title="${h.mistral_configured ? 'Run Mistral agents (uncheck for fast deterministic physics)' : 'MISTRAL_API_KEY not set — deterministic physics mode active'}"><input id="chkLlm" type="checkbox" ${LIVE.useLlm && h.mistral_configured ? 'checked' : ''} ${h.mistral_configured ? '' : 'disabled'}>LLM</label>`;
+  const ingestBtn = h.clickhouse_write_configured ? `<button id="orIngest" class="sec" title="Trigger incremental scripts/ingest.py live">Sync live</button>` : '';
+  let statusTxt = srcChip;
+  if (LIVE.state === 'done') statusTxt += ` <span class="lv ok">Live cycle ready (${LIVE.elapsed.toFixed(1)} s)</span>${link ? ` <a href="${link}" target="_blank" rel="noopener">Langfuse</a>` : ''}`;
+  else if (LIVE.state === 'cancelled') statusTxt += ` <span class="lv">Cancelled</span>`;
+  else if (LIVE.state === 'failed') statusTxt += ` <span class="lv err" title="${esc(LIVE.detail)}">Failed: ${esc((LIVE.detail || '').slice(0, 64))}</span>`;
+  if (LIVE.ingestMsg) statusTxt += ` <span class="lvsub">${esc(LIVE.ingestMsg)}</span>`;
+  const runNowBtn = h.clickhouse_ok ? `<button id="orRunNow" class="sec" title="Run cycle for current UTC clock">Now</button>` : '';
+  return `<div class="orl-row">${statusTxt}</div><div class="orl-row">${tsChk}${llmChk}<button id="orRun" class="sec">Run live</button>${runNowBtn}${ingestBtn}</div>`;
+}
+function attachRunStream(runId) {
+  if (LIVE.es) { try { LIVE.es.close(); } catch (e) {} LIVE.es = null; }
+  const es = new EventSource('/api/runs/' + encodeURIComponent(runId) + '/events');
+  LIVE.es = es;
+  es.addEventListener('step', (e) => {
+    try {
+      const ev = JSON.parse(e.data);
+      LIVE.step = ev.step || '';
+      LIVE.detail = ev.detail || '';
+      LIVE.elapsed = Number(ev.elapsed_s || 0);
+      updateLiveBox();
+    } catch (err) {}
+  });
+  es.addEventListener('complete', (e) => {
+    es.close(); LIVE.es = null;
+    try {
+      const ev = JSON.parse(e.data), d = ev.data || {};
+      LIVE.state = 'done';
+      LIVE.step = 'complete';
+      LIVE.detail = ev.detail || 'Live cycle complete';
+      LIVE.elapsed = Number(ev.elapsed_s || 0);
+      LIVE.traceUrl = d.langfuse_url || '';
+      if (d.cycle) mergeLiveCycleIntoState(d.cycle);
+    } catch (err) { LIVE.state = 'done'; }
+    syncDecisionsFromServer();
+    S.orKey = null; S.auKey = null; S.key = null;
+    updateLiveBox();
+  });
+  es.addEventListener('cancelled', (e) => {
+    es.close(); LIVE.es = null;
+    try { const ev = JSON.parse(e.data); LIVE.detail = ev.detail || 'Cancelled'; LIVE.elapsed = Number(ev.elapsed_s || 0); } catch (err) {}
+    LIVE.state = 'cancelled'; updateLiveBox();
+  });
+  es.addEventListener('error', (e) => {
+    es.close(); LIVE.es = null;
+    let msg = 'SSE connection error';
+    try { if (e && e.data) { const ev = JSON.parse(e.data); msg = ev.detail || (ev.data && ev.data.error) || msg; } } catch (err) {}
+    if (LIVE.state === 'running') { LIVE.state = 'failed'; LIVE.detail = msg; updateLiveBox(); }
+  });
+}
+async function startLiveRun(target) {
+  const h = LIVE.health || {};
+  const useLlm = !!(LIVE.useLlm && h.mistral_configured);
+  LIVE.state = 'running'; LIVE.date = target; LIVE.step = 'queued'; LIVE.detail = 'Submitting run...'; LIVE.elapsed = 0; LIVE.traceUrl = '';
+  updateLiveBox();
+  try {
+    const r = await fetch('/api/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target, run_timestral: !!LIVE.runTimestral, use_llm: useLlm, horizon_h: 48 }),
+    });
+    const j = await r.json();
+    if (!r.ok || !j.run_id) { LIVE.state = 'failed'; LIVE.detail = j.error || ('HTTP ' + r.status); updateLiveBox(); return; }
+    LIVE.runId = j.run_id;
+    attachRunStream(j.run_id);
+  } catch (e) {
+    LIVE.state = 'failed'; LIVE.detail = String(e.message || e); updateLiveBox();
+  }
 }
 function wireLive() {
-  const b = $('orRun'); if (!b) return;
-  b.onclick = async () => {
-    const c = cycleAt(D.adv, tw().cur.i); if (!c) return;
-    try { LIVE.st = await (await fetch(LIVE_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: c.as_of_utc.slice(0, 10) }) })).json(); } catch (e) { LIVE.st = { state: 'offline' }; }
-    const box = $('orLive'); if (box) { box.innerHTML = liveHtml(); wireLive(); }
-    if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000);
+  const ts = $('chkTs'); if (ts) ts.onchange = () => { LIVE.runTimestral = ts.checked; };
+  const lm = $('chkLlm'); if (lm) lm.onchange = () => { LIVE.useLlm = lm.checked; LIVE._userToggledLlm = true; };
+  const b = $('orRun');
+  if (b) b.onclick = () => {
+    const c = cycleAt(D.adv, tw().cur.i);
+    const target = c ? c.as_of_utc.slice(0, 10) : dateAt(tw().cur.i).toISOString().slice(0, 10);
+    startLiveRun(target);
+  };
+  const bn = $('orRunNow'); if (bn) bn.onclick = () => startLiveRun('now');
+  const bc = $('orCancel');
+  if (bc) bc.onclick = async () => {
+    if (!LIVE.runId) return;
+    bc.disabled = true; LIVE.detail = 'Cancelling...';
+    try { await fetch('/api/runs/' + encodeURIComponent(LIVE.runId) + '/cancel', { method: 'POST' }); } catch (e) {}
+  };
+  const bi = $('orIngest');
+  if (bi) bi.onclick = async () => {
+    bi.disabled = true; LIVE.ingestMsg = 'Syncing live sources...'; updateLiveBox();
+    try {
+      const r = await fetch('/api/ingest/live', { method: 'POST' });
+      const j = await r.json();
+      LIVE.ingestMsg = r.ok ? 'Ingest started (' + (j.job_id || 'bg') + ')' : (j.error || 'ingest error');
+    } catch (e) { LIVE.ingestMsg = String(e.message || e); }
+    updateLiveBox();
   };
 }
 
 // ------------------------------------------------------------------ orchestrator strip (map view)
 function renderOrch(i) {
   const box = $('orch'); if (!box) return;
-  const c = cycleAt(D.adv, i), key = [c && c.as_of_utc, JSON.stringify(S.decisions)].join('|'); if (key === S.orKey) return; S.orKey = key;
-  if (!c) { box.innerHTML = '<div class="orh"><b>Orchestrator</b><span>no cycle yet</span></div>'; return; }
+  const c = cycleAt(D.adv, i), key = [c && c.as_of_utc, c && c.run_id, c && c.origin_kind, LIVE.serverOk, JSON.stringify(S.decisions)].join('|'); if (key === S.orKey) return; S.orKey = key;
+  if (!c) { box.innerHTML = `<div class="orh"><b>Orchestrator</b><span>no cycle yet</span></div>${LIVE.serverOk ? `<div class="orl" id="orLive">${liveHtml()}</div>` : ''}`; wireLive(); return; }
   const rv = c.forecast_review || {}, cor = (rv.corrections || []).filter((x) => x.applied !== false), ten = c.tension || {}, reqs = requestsOf(c), pend = pendingOf(c).length, nc = (c.prescription || {}).national_context || {};
   const dw = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const s1 = cor.length ? cor.map((x) => `<em>${dw(x.date)}</em> lowered ${Math.round((1 - x.factor) * 100)}%: peak ${gw(x.day_peak_q50_mw_before)} to <em>${gw(x.day_peak_q50_mw_after)} GW</em>`).join('; ') : 'Timestral demand forecast kept as it is';
-  const lv = String(ten.level || '').toLowerCase(), s2 = ten.level ? `<em>${esc(lv.replace(/^./, (x) => x.toUpperCase()))}</em>: demand up to ${gw(ten.peak_demand_q90_mw ?? nc.peak_demand_q90_mw)} GW, price ${fmt(ten.published_day_ahead_peak_eur_mwh)} €/MWh` : 'not computed';
+  const lv = String(ten.level || '').toLowerCase(), s2 = ten.level ? `<em>${esc(lv.replace(/^./, (x) => x.toUpperCase()))}</em>: demand up to ${gw(ten.peak_demand_q90_mw ?? nc.peak_demand_q90_mw)} GW (${horizonOf(c, cycleAt(D.fc, i))} h), price ${fmt(ten.published_day_ahead_peak_eur_mwh)} €/MWh` : 'not computed';
   const reps = c.plant_reports || [], env = reps.filter((r) => /ENVIRON/i.test(r.mode || '')), s3 = `${reps.length} sites read, <em>${env.length}</em> limited by the environment${env.length ? ': ' + env.slice(0, 4).map((r) => esc(plantName(r.plant_key))).join(', ') + (env.length > 4 ? '…' : '') : ''}`;
   const fsh = flowShift(flowReview(c)), s3b = fsh != null ? `. Saint-Laurent's agent <em>${fsh < 0 ? 'lowered' : 'raised'}</em> the river flow forecast by <em>${Math.abs(fsh).toFixed(1).replace(/\.0$/, '')}%</em>` : '';
-  const tot = reqs.reduce((a, r) => a + (mwOf(r) || 0), 0), s4 = reqs.length ? `Asks the safety authority for <em>${reqs.length} derogation${reqs.length > 1 ? 's' : ''}</em>: ${reqs.map((r) => esc(plantName(r.plant_key))).join(', ')}, <em>+${fmt(tot)} MW</em> at the peak` : 'No request: every plant stays within its published plan';
+  const carried = c.active_derogations_applied || [];
+  const tot = reqs.reduce((a, r) => a + (mwOf(r) || 0), 0), s4 = reqs.length ? `Asks ASN for <em>${reqs.length} derogation${reqs.length > 1 ? 's' : ''}</em>: ${reqs.map((r) => esc(plantName(r.plant_key))).join(', ')}, <em>+${fmt(tot)} MW</em> at peak` : (carried.length ? `No new request (${carried.length} approved derogation${carried.length > 1 ? 's' : ''} carried over)` : 'No request: every plant stays within its published plan');
   const done = reqs.filter((r) => S.decisions[r.request_id]), ok = done.filter((r) => S.decisions[r.request_id].status === 'approved').length;
-  box.innerHTML = `<div class="orh"><b>What the orchestrator did</b><span>cycle of ${when(new Date(c.as_of_utc))}</span></div>
+  const provBadge = c.origin_kind === 'live_run' ? '<i class="taglive">LIVE RUN</i>' : '<i class="tagcached">CACHED</i>';
+  box.innerHTML = `<div class="orh"><b>What the orchestrator did ${provBadge}</b><span>cycle of ${when(new Date(c.as_of_utc))}</span></div>
     <div class="ost ${cor.length ? 'chg' : 'ok'}"><i>1</i><b>Checked the forecast</b><span>${s1}</span></div>
     <div class="ost ${lv === 'high' ? 'act' : lv === 'medium' ? 'chg' : 'ok'}"><i>2</i><b>Rated grid tension</b><span>${s2}</span></div>
     <div class="ost ${env.length || fsh != null ? 'chg' : 'ok'}"><i>3</i><b>Read the plant agents</b><span>${s3}${s3b}</span></div>
     <div class="ost ${reqs.length ? 'act' : 'ok'}"><i>4</i><b>Decided</b><span>${s4}</span></div>
-    ${LIVE_ON ? `<div class="orl" id="orLive">${liveHtml()}</div>` : ''}
-    <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : 'Nothing to approve'}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
+    ${LIVE.serverOk ? `<div class="orl" id="orLive">${liveHtml()}</div>` : ''}
+    <div class="orf"><span>${reqs.length ? (pend ? `<b style="color:var(--risk-warning)">Waiting for you: ${pend} to approve</b>` : `${ok} approved, ${done.length - ok} rejected`) : (carried.length ? `${carried.length} derogation active` : 'Nothing to approve')}</span><button class="${reqs.length && pend ? '' : 'sec'}" id="orOpen">${reqs.length && pend ? 'Review requests' : 'Open the agent log'}</button></div>`;
   $('orOpen').onclick = () => openAudit(true); wireLive();
 }
 
@@ -546,15 +812,19 @@ function rampCurve(ser, hs, i, target) {
 }
 function drawChart(i) {
   const rp = tw().replay, twin = S.view === 'twin', fcyc = cycleAt(D.fc, i);
-  if (!twin) { // France: national demand
-    const f = chartFrame(chart, i, 'National electricity demand, GW'), arr = D.nat ? D.nat.national.demand_mw : null, ser = fcyc && fcyc.national_demand_mw; if (!arr) return;
+  if (!twin) { // France: national demand (prefer Energy-Charts Load matching Timestral target series)
+    const useLoad = !!(D.load && D.load.load_mw);
+    const f = chartFrame(chart, i, useLoad ? 'National electricity demand (Load), GW' : 'National electricity demand, GW');
+    const arr = useLoad ? D.load.load_mw : (D.nat ? D.nat.national.demand_mw : null), ser = fcyc && fcyc.national_demand_mw; if (!arr) return;
     let [lo, hi] = rangeOf(arr, f.a, i, 1e-3); if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j] / 1000); hi = Math.max(hi, ser.q90[j] / 1000); }
     const Y = yAxis(f, lo, hi); f.c.save(); f.c.beginPath(); f.c.rect(f.L, f.Tp - 3, f.w, f.h + 6); f.c.clip();
     if (ser) { band(f, Y, ser, 1e-3, 'rgba(125,180,255,.2)'); f.c.strokeStyle = T.forecast; f.c.lineWidth = 1.8; f.c.setLineDash([6, 4]); pathOf(f.c, f.X, Y, ser.t_idx, ser.q50, 1e-3); f.c.stroke(); f.c.setLineDash([]); }
     const ac = cycleAt(D.adv, i), rv = ac && ac.forecast_review && (ac.forecast_review.corrections || []).some((x) => x.applied !== false) && ac.demand_forecast_used && i - ac.t_idx <= 24 ? ac.demand_forecast_used : null;
     if (rv) { f.c.strokeStyle = T.simulated; f.c.lineWidth = 2; pathOf(f.c, f.X, Y, rv.t_idx, rv.q50, 1e-3); f.c.stroke(); }
     measured(f, Y, arr, i, 1e-3); f.c.restore(); nowLine(f, i);
-    legend(f, [[T.measured, 'measured'], [T.forecast, f.w > 430 ? 'Timestral forecast, 8 in 10 band' : 'Timestral', [6, 4]], ...(rv ? [[T.simulated, f.w > 430 ? 'after the orchestrator review' : 'after orchestrator review']] : [])]); return;
+    const hLab = ser ? ` (${ser.t_idx.length} h)` : '';
+    const mLab = useLoad ? 'measured Load' : (f.w > 460 ? 'éCO2mix cons-def (+0.9 GW vs Load)' : 'cons-def');
+    legend(f, [[T.measured, mLab], [T.forecast, f.w > 430 ? `Timestral${hLab}, 8 in 10 band` : `Timestral${hLab}`, [6, 4]], ...(rv ? [[T.simulated, f.w > 430 ? 'after review' : 'reviewed']] : [])]); return;
   }
   // plant: downstream temperature against the highest temperature the rule allows
   const f = chartFrame(chart, i, 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
@@ -598,7 +868,13 @@ function drawScrub(i) {
   const [c, W, H] = sizeCanvas(scrubC); const n = tw().replay.t.length, L = 42, R = 16, w = W - L - R, X = (t) => L + t / (n - 1) * w, y = H / 2;
   c.fillStyle = 'rgba(233,238,244,.1)'; c.fillRect(L, y - 2, w, 4); c.fillStyle = 'rgba(233,238,244,.34)'; c.fillRect(L, y - 2, X(i) - L, 4);
   for (let t = 0; t < n; t += 24) { c.fillStyle = T.border; c.fillRect(X(t), y - 5, 1, 10); }
-  if (D.adv) for (const cy of D.adv.cycles) { const dec = S.decisions[idOf(cy)]; c.fillStyle = RISK[cy.risk_level] || RISK.normal; c.beginPath(); c.arc(X(cy.t_idx), y, RANK[cy.risk_level] >= 1 ? 4.5 : 3, 0, 7); c.fill(); if (dec) { c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); c.moveTo(X(cy.t_idx) - 3, y - 8); c.lineTo(X(cy.t_idx) - 0.5, y - 6); c.lineTo(X(cy.t_idx) + 4, y - 11); c.stroke(); } }
+  if (D.adv) for (const cy of D.adv.cycles) {
+    const dec = requestsOf(cy).some((r) => S.decisions[r.request_id]) || !!S.decisions[idOf(cy)];
+    const x = X(cy.t_idx), rad = RANK[cy.risk_level] >= 1 ? 4.5 : 3;
+    c.fillStyle = RISK[cy.risk_level] || RISK.normal; c.beginPath(); c.arc(x, y, rad, 0, 7); c.fill();
+    if (cy.origin_kind === 'live_run') { c.strokeStyle = '#7fe0b0'; c.lineWidth = 1.5; c.beginPath(); c.arc(x, y, rad + 2.5, 0, 7); c.stroke(); }
+    if (dec) { c.strokeStyle = T.ink; c.lineWidth = 1.5; c.beginPath(); c.moveTo(x - 3, y - 9); c.lineTo(x - 0.5, y - 6.5); c.lineTo(x + 4, y - 12); c.stroke(); }
+  }
   c.fillStyle = '#fff'; c.beginPath(); c.arc(X(i), y, 6, 0, 7); c.fill();
   scrubC._g = { L, w, n };
 }
@@ -619,20 +895,35 @@ function renderLegend() {
 for (const b of document.querySelectorAll('#metricSeg button')) b.onclick = () => { S.metric = b.dataset.m; for (const o of document.querySelectorAll('#metricSeg button')) o.classList.toggle('on', o === b); renderLegend(); };
 $('crumbFrance').onclick = () => setView('map'); $('crumbPlant').onclick = () => setView('twin');
 $('bAudit').onclick = () => openAudit($('audit').classList.contains('hidden')); $('auClose').onclick = () => openAudit(false);
-addEventListener('keydown', (e) => { if (e.key === 'R' && e.shiftKey) { S.decisions = {}; S.choice = {}; save(); S.key = null; } if (e.key === 'Escape' && S.view === 'twin') setView('map'); });
+addEventListener('keydown', (e) => {
+  if (e.key === 'R' && e.shiftKey) {
+    S.choice = {};
+    if (DATA) { S.decisions = {}; save(); }
+    else if (Object.keys(S.decisions).length && confirm('Revoke all server-recorded operator decisions?')) {
+      const ids = Object.keys(S.decisions);
+      Promise.all(ids.map((id) => fetch('/api/decisions/' + encodeURIComponent(id) + '/revoke', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ operator: 'duty officer', note: 'Shift+R reset' }) }))).then(() => syncDecisionsFromServer());
+    }
+    S.key = null; S.auKey = null; S.orKey = null;
+  }
+  if (e.key === 'Escape' && S.view === 'twin') setView('map');
+});
 
 let last = performance.now(), time = 0;
 function frame(now) {
   requestAnimationFrame(frame);
   const t = tw(); if (!t || !t.replay) return;
   const dt = Math.min(0.1, (now - last) / 1000); last = now; time += dt; const i = t.cur.i;
-  const rb = $('ribbon'); rb.classList.toggle('whatif', t.cur.what < 0.999); rb.textContent = t.cur.what < 0.999 ? 'WHAT IF' : 'REPLAY';
+  const curCyc = cycleAt(D.adv, i), isLiveCur = !!(curCyc && curCyc.origin_kind === 'live_run');
+  const rb = $('ribbon');
+  rb.classList.toggle('whatif', t.cur.what < 0.999);
+  rb.classList.toggle('live', t.cur.what >= 0.999 && isLiveCur);
+  rb.textContent = t.cur.what < 0.999 ? 'WHAT IF' : (isLiveCur ? 'LIVE RUN' : 'REPLAY');
   renderKPIs(i); renderStatus(i); { const g = $('regGap'), r0 = D.nat && Object.values(D.nat.regions)[0]; if (g && r0) g.classList.toggle('hidden', r0.demand_mw[Math.min(r0.demand_mw.length - 1, Math.floor(i))] != null); } if (S.view === 'map') { drawMap(i); renderFleet(false); } else renderSite(i);
   renderAudit(i); if (S.view === 'map') renderOrch(i); drawChart(i); drawFlow(i); drawScrub(i);
 }
 (async function start() {
   while (!tw() || !tw().replay) await new Promise((r) => setTimeout(r, 60));
-  await loadAll(); renderLegend();
+  await Promise.all([loadAll(), checkServerHealth()]); renderLegend();
   const q = new URLSearchParams(location.search);
   setView(q.get('view') === 'twin' ? 'twin' : 'map'); layout();
   if (q.has('metric')) { S.metric = q.get('metric'); renderLegend(); }
@@ -640,7 +931,6 @@ function frame(now) {
   if (q.has('copilot')) { openCopilot(true); if (q.get('copilot').length > 1) ask(q.get('copilot')); }
   $('loading').classList.add('done');
   requestAnimationFrame(frame);
-  if (LIVE_ON) livePoll().then(() => { if (LIVE.st.state === 'running' && !LIVE.timer) LIVE.timer = setInterval(livePoll, 2000); if (LIVE.st.state === 'offline') LIVE.st = { state: location.protocol.startsWith('http') ? 'idle' : 'offline' }; });
-  if (!DATA) setInterval(loadAll, 7000); // helper outputs appear while the page is open
-  window.__dash = { D, S, setView, selectPlant };
+  if (!DATA) setInterval(() => { if (LIVE.state !== 'running') loadAll(); }, 10000); // keep live cycles & HITL state fresh
+  window.__dash = { D, S, LIVE, setView, selectPlant, startLiveRun, syncDecisionsFromServer };
 })();

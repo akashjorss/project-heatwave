@@ -215,3 +215,18 @@ body.view-map #chart2 { display: none; }
 .branch.approved { border-left: 3px solid #4fbf8a; } .branch.rejected { border-left: 3px solid #5f7186; }
 .branch p { margin: 4px 0 0; }
 .rec { color: #4fbf8a; } .rec.err { color: #f2584c; }
+/* live SSE provenance badges, toggles, and carried-over derogations */
+.ribbon.live { background: rgba(79, 191, 138, .22); color: #9fe8c4; border-color: rgba(79, 191, 138, .55); }
+.taglive, .tagcached { font-style: normal; font-size: 9.5px; font-weight: 700; letter-spacing: .5px; padding: 1px 6px; border-radius: 99px; margin-left: 6px; vertical-align: middle; }
+.taglive { background: rgba(79, 191, 138, .22); color: #9fe8c4; border: 1px solid rgba(79, 191, 138, .5); }
+.tagcached { background: rgba(233, 238, 244, .08); color: var(--text-3); border: 1px solid var(--line); }
+.orl { flex-direction: column; align-items: stretch; gap: 5px; }
+.orl-row { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.lchip { font-size: 10.5px; color: var(--text-3); background: rgba(233, 238, 244, .06); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; }
+.ltog { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text-2); cursor: pointer; user-select: none; }
+.ltog input { margin: 0; accent-color: var(--accent); }
+.lv.ok { color: #9fe8c4; font-weight: 600; } .lv.err { color: #f2584c; font-weight: 600; }
+.lvsub { font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.orl button.danger { background: rgba(242, 88, 76, .2); color: #ff9c94; }
+.carried { margin: 6px 0; padding: 6px 9px; border-radius: 7px; font-size: 11.5px; background: rgba(79, 191, 138, .12); border-left: 3px solid #4fbf8a; color: #c7f3de; }
+.fold.cyc.live > .foldh { border-left: 2px solid #4fbf8a; padding-left: 6px; }
