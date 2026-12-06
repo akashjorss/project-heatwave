@@ -94,18 +94,25 @@ class FleetOrchestrator:
             )
 
             # Deterministic post-gate & Langfuse compliance score (R1-R6)
+            # Parse actual recommended actions from `prescription` instead of passing an empty list!
+            from heatwave.agents.guards import extract_actions_from_text_or_json
+
             critic_reports = [
                 {
                     "plant_key": str(ctx["plant_key"]),
                     "tier": PLANTS[ctx["plant_key"]].tier if ctx["plant_key"] in PLANTS else 1,
                     "installed_mw": PLANTS[ctx["plant_key"]].max_power_mw if ctx["plant_key"] in PLANTS else 0.0,
+                    "cce_eligible": bool(ctx.get("cce_eligible", False)),
                 }
                 for ctx in plant_contexts
             ]
+            parsed_prescription = extract_actions_from_text_or_json(
+                prescription, [str(ctx["plant_key"]) for ctx in plant_contexts]
+            )
             critic = run_deterministic_critic(
                 as_of_utc=as_of_iso,
                 plant_reports=critic_reports,
-                prescription={"requires_human_approval": True, "plant_actions": []},
+                prescription=parsed_prescription,
             )
             self.last_critic_result = critic
             if hasattr(self.connections.langfuse, "score_current_trace"):

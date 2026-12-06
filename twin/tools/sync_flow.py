@@ -18,7 +18,6 @@ from pathlib import Path
 TWIN = Path(__file__).resolve().parents[1]
 REPO = TWIN.parent
 OUT = REPO / "flow" / "out"
-READY_SESSION = "heatwave-replay-final-20261205c"
 
 
 def load(p):
@@ -37,16 +36,27 @@ def reshape(raw, dst):
     return load(dst)
 
 
-def advisories(with_sim):
-    doc = load(OUT / "advisories.json")
-    session = ((doc.get("meta") or {}).get("langfuse") or {}).get("session_id")
-    ready = session == READY_SESSION
+def advisories(with_sim, expected_session=None):
+    adv_path = OUT / "advisories.json"
     raw = OUT / "advisories_raw.json"
-    if not ready and raw.exists() and ((load(raw).get("meta") or {}).get("langfuse") or {}).get("session_id") == READY_SESSION:
-        with tempfile.TemporaryDirectory() as td:  # the pack finished but is not reshaped yet: reshape it here, flow/ is left as it is
-            doc = reshape(raw, Path(td) / "adv.json")
-        session, ready = READY_SESSION, True
-        print("advisories: reshaped flow/out/advisories_raw.json (final pack) with flow/to_dashboard.py")
+    doc = load(adv_path) if adv_path.exists() else {}
+    session = ((doc.get("meta") or {}).get("langfuse") or {}).get("session_id")
+
+    # Prefer reshaping advisories_raw.json when it is newer than advisories.json or matches --session.
+    raw_matches = False
+    if raw.exists():
+        raw_session = ((load(raw).get("meta") or {}).get("langfuse") or {}).get("session_id")
+        if expected_session and session != expected_session and raw_session == expected_session:
+            raw_matches = True
+        elif not adv_path.exists() or raw.stat().st_mtime > adv_path.stat().st_mtime:
+            raw_matches = True
+        if raw_matches:
+            with tempfile.TemporaryDirectory() as td:
+                doc = reshape(raw, Path(td) / "adv.json")
+            session = raw_session
+            print("advisories: reshaped flow/out/advisories_raw.json with flow/to_dashboard.py")
+
+    ready = (session == expected_session) if expected_session else bool(doc.get("cycles"))
     if not ready and with_sim:
         base = load(OUT / "prev_run" / "advisories.json") if (OUT / "prev_run" / "advisories.json").exists() else doc
         sim_raw = OUT / "simulation_2026-07-13_raw.json"
@@ -62,22 +72,24 @@ def advisories(with_sim):
         raise SystemExit("advisories file has no usable cycles")
     write_atomic(TWIN / "data" / "advisories.json", doc)
     n_rev = sum(1 for c in cyc if (c.get("forecast_review") or {}).get("corrections"))
+    status_lbl = "READY" if ready else f"session mismatch (expected {expected_session!r})"
     print(f"advisories: {len(cyc)} cycles, {cyc[0]['as_of_utc']} to {cyc[-1]['as_of_utc']}, forecast reviews with corrections: {n_rev}, "
-          f"stress test: {'yes' if doc.get('stress_test') else 'no'}, session {session!r} ({'READY' if ready else 'not the final pack yet'})")
+          f"stress test: {'yes' if doc.get('stress_test') else 'no'}, session {session!r} ({status_lbl})")
     return ready
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--with-sim", action="store_true", help="if the final pack is not ready, merge the 13 July simulation into the previous run")
+    ap.add_argument("--session", default=None, help="optional expected Langfuse session_id to enforce")
+    ap.add_argument("--with-sim", action="store_true", help="if expected session is absent, merge the 13 July simulation into the previous run")
     a = ap.parse_args()
-    ready = advisories(a.with_sim)
+    ready = advisories(a.with_sim, expected_session=a.session)
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import extend_window
     extend_window.main()
     subprocess.run([sys.executable, str(TWIN / "tools" / "build_html.py")], check=True, cwd=str(TWIN))
     if not ready:
-        print("note: flow/out/advisories.json is not the final replay pack yet; rerun this command when it is.")
+        print("note: flow/out/advisories.json did not match --session; rerun this command once ready.")
 
 
 if __name__ == "__main__":

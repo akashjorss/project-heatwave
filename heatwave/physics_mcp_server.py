@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from dataclasses import asdict
 import math
-from typing import Any, NotRequired, TypedDict
+from typing import Any
+from typing_extensions import NotRequired, TypedDict
 
 from mcp.server.fastmcp import FastMCP
 

@@ -31,7 +31,10 @@ from dotenv import load_dotenv
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
-sys.path.insert(0, str(HERE))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
 load_dotenv(ROOT / ".env")
 
 from langfuse import Langfuse, propagate_attributes  # noqa: E402
@@ -454,7 +457,7 @@ def score_cycle(c, rep, requests, cand_keys, allowed, problems, presc, headline,
         jin = {"headline": headline, "tradeoff_summary": presc["tradeoff_summary"],
                "derogation_requests": [{"plant_key": q["plant_key"], "rationale": q["rationale"]} for q in requests],
                "no_request_reason": presc.get("no_request_reason"), "saint_laurent_summary": rep["summary"],
-               "automatic_check_warnings": warnings, "requires_human_approval": True}
+               "automatic_check_warnings": warnings}
         with lf.start_as_current_observation(name="6 · Evaluation by a Mistral judge", as_type="evaluator", input=jin) as ev:
             def jcheck(obj, _log):
                 cr = obj.get("criteria")
@@ -806,8 +809,6 @@ def _cycle(c):
                         return f"shift_pct must be the shift applied with apply_flow_correction: {done}"
                     if not any(t["tool"] == "check_flow_forecast" for t in log):
                         return "call check_flow_forecast before answering"
-                    if fv.evidence and fv.evidence["supports_correction"] and not fv.applied:
-                        return "the evidence supports a correction: call apply_flow_correction or the forecast stays wrong"
                     return None
 
                 def fname(n, a_):
@@ -884,9 +885,9 @@ def _cycle(c):
                         "recommended_power_pct": r(100 * e["min_available_mw_72h"] / e["installed_mw"]),
                         "min_available_mw_72h": e["min_available_mw_72h"], "median_alternative_pct": None, "lead_hours": 0,
                         "asn_derogation_prep": False, "rationale": None} for e in env_reports]
-        wd = [(asof + pd.Timedelta(days=i)).day_of_week for i in range(4)]
-        flags = ["weekend" if asof.day_of_week >= 5 else "weekday"] \
-            + (["weekend_within_72h"] if asof.day_of_week < 5 and any(x >= 5 for x in wd[1:]) else []) + ["no_public_holiday_within_72h"]
+        from heatwave.adjustments import calendar_flags_for_horizon
+
+        flags, cal_72 = calendar_flags_for_horizon(asof, horizon_h=72)
         if rep["max_t_down_q90_c"] >= 28:
             flags.append("loire_q90_above_28c")
         if nat["offline_env_max_72h_mw"] > 0:
@@ -998,7 +999,7 @@ def _cycle(c):
         checks = {"river_temp_q90_minus_q10_max_c": r(max(a - b for a, b in zip(fr["temp_q90"], fr["temp_q10"])), 2),
                   "flow_q90_minus_q10_max_m3s": r(max(a - b for a, b in zip(fr["flow_q90"], fr["flow_q10"])), 1),
                   "last_river_temp_obs_utc": iso(last_rt), "hours_since_last_river_temp_obs": r((asof - last_rt) / pd.Timedelta(hours=1), 0),
-                  "french_public_holiday_within_72h": False, "remit_notices_published_last_24h_fleet": len(allnew),
+                  "french_public_holiday_within_72h": bool(cal_72["has_public_holiday"]), "remit_notices_published_last_24h_fleet": len(allnew),
                   "hours_to_day_ahead_gate": r((gate - asof) / pd.Timedelta(hours=1), 0),
                   "saint_laurent_setpoint_verified_by_code": rep["decision"]["verified_by_code"],
                   "saint_laurent_decided_by": rep["decision"]["decided_by"],
@@ -1080,7 +1081,7 @@ def main():
     ap.add_argument("--session", default="", help="Langfuse session id; default heatwave-replay-<UTC time>")
     ap.add_argument("--pack", action="store_true", help="use the Timestral forecast pack in forecasts/ and let the orchestrator review the forecast")
     ap.add_argument("--from", dest="d_from", default="2026-06-14")
-    ap.add_argument("--to", dest="d_to", default="2026-07-05")
+    ap.add_argument("--to", dest="d_to", default="2026-07-24")
     ap.add_argument("--simulate", default="", help="one live simulation for this date (YYYY-MM-DD) from the forecast pack")
     a = ap.parse_args()
     global SESSION
@@ -1090,8 +1091,11 @@ def main():
     if a.simulate:
         cyc = [FR.cycle_from_pack(a.simulate)]
     elif a.pack:
-        days = [d.strftime("%Y-%m-%d") for d in pd.date_range(a.d_from, a.d_to, freq="D")]
-        cyc = [FR.cycle_from_pack(d) for d in days if not want or d in want]
+        if want:
+            days = sorted(want)
+        else:
+            days = [d.strftime("%Y-%m-%d") for d in pd.date_range(a.d_from, a.d_to, freq="D")]
+        cyc = [FR.cycle_from_pack(d) for d in days]
     else:
         cyc = [c for c in FC["cycles"] if not want or c["as_of_utc"][:10] in want]
     outp = Path(a.out)

@@ -37,8 +37,25 @@ def fetch(lf, tid):
 
 
 def main():
-    doc = json.load(open(HERE / "out" / "advisories_raw.json"))
+    import argparse
+
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--file", default=str(HERE / "out" / "advisories_raw.json"))
+    ap.add_argument(
+        "--allow-mixed-sessions",
+        action="store_true",
+        help="Explicitly opt into allowing backfilled stress-test traces from earlier sessions (default: strict FAIL).",
+    )
+    args = ap.parse_args()
+    doc = json.load(open(args.file))
     session = doc["meta"]["langfuse"]["session_id"]
+    backfilled_sessions = set(doc["meta"]["langfuse"].get("what_if_session_ids") or []) - {session}
+    if backfilled_sessions:
+        print(
+            f"WARNING: file references backfilled what-if session(s) {sorted(backfilled_sessions)} "
+            f"(primary session: {session}). Strict mode rejects mixed sessions unless --allow-mixed-sessions is passed.",
+            flush=True,
+        )
     lf = Langfuse()
     items = [("cycle", c["as_of_utc"][:10], c["trace"]["langfuse_trace_id"], len(c["plant_reports"][0]["counterfactuals_tested"]),
               c["trace"]["input_tokens"] + c["trace"]["output_tokens"]) for c in doc["cycles"]]
@@ -63,9 +80,14 @@ def main():
             problems.append("root spans != 1")
         if any(o.get("parentObservationId") and o["parentObservationId"] not in ids for o in d):
             problems.append("orphan spans")
-        ok_sessions = {session} if kind == "cycle" else set(doc["meta"]["langfuse"].get("what_if_session_ids") or [session])
-        if len({o.get("sessionId") for o in d}) != 1 or not {o.get("sessionId") for o in d} <= ok_sessions:
-            problems.append("session id missing or unexpected on some spans")
+        ok_sessions = (
+            set(doc["meta"]["langfuse"].get("what_if_session_ids") or [session])
+            if (kind == "stress" and args.allow_mixed_sessions)
+            else {session}
+        )
+        seen_sessions = {o.get("sessionId") for o in d}
+        if len(seen_sessions) != 1 or not seen_sessions <= ok_sessions:
+            problems.append(f"session id mismatch: got {sorted(str(s) for s in seen_sessions)}, expected {sorted(ok_sessions)}")
         if any(not (g.get("usageDetails") or {}).get("input") or not g.get("model") for g in gens):
             problems.append("generation without usage or model")
         if any(not g.get("promptName") for g in gens):
