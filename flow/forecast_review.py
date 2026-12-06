@@ -254,8 +254,20 @@ _UP = None
 def upstream_flows():
     global _UP
     if _UP is None:
-        import pickle
-        _UP = pickle.load(open(Path(__file__).resolve().parent / "data" / "upstream_flow.pkl", "rb"))
+        snap = Path(__file__).resolve().parents[1] / "data" / "snapshots" / "upstream_flow.json.gz"
+        if snap.exists():
+            import gzip, math
+            with gzip.open(snap, "rt", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            idx = pd.to_datetime(raw["dates"])
+            cols = {
+                st: [float(v) if v is not None else math.nan for v in vals]
+                for st, vals in raw["stations"].items()
+            }
+            _UP = pd.DataFrame(cols, index=idx).sort_index()
+        else:
+            import pickle
+            _UP = pickle.load(open(Path(__file__).resolve().parent / "data" / "upstream_flow.pkl", "rb"))
     return _UP
 
 

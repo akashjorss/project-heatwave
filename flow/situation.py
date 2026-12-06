@@ -4,7 +4,9 @@ Nothing here calls a language model. Every number the agents later quote comes f
 All inputs are causal: forecasts issued at as_of, grid measurements before as_of, REMIT notices
 published at or before as_of.
 """
+import gzip
 import json
+import math
 import pickle
 from pathlib import Path
 
@@ -14,9 +16,39 @@ import yaml
 import national as NAT
 
 HERE = Path(__file__).resolve().parent
+_SNAP_DIR = HERE.parent / "data" / "snapshots"
 CFG = yaml.safe_load(open(HERE / "config.yaml"))
-GRID = pickle.load(open(HERE / "data" / "grid.pkl", "rb"))      # hourly eco2mix: nuclear_mw, demand_mw, exchange_mw
-SERIES = pickle.load(open(HERE / "data" / "series.pkl", "rb"))  # rt, flow, dem, price (hourly or daily)
+
+
+def _load_grid():
+    p = _SNAP_DIR / "grid.json.gz"
+    if p.exists():
+        with gzip.open(p, "rt", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        idx = pd.to_datetime(raw["t"], utc=True)
+        cols = {k: [float(v) if v is not None else math.nan for v in vals] for k, vals in raw["columns"].items()}
+        return pd.DataFrame(cols, index=idx).sort_index()
+    return pickle.load(open(HERE / "data" / "grid.pkl", "rb"))
+
+
+def _load_series():
+    p = _SNAP_DIR / "series.json.gz"
+    if p.exists():
+        with gzip.open(p, "rt", encoding="utf-8") as fh:
+            raw = json.load(fh)
+        return {
+            k: pd.Series(
+                [float(v) if v is not None else math.nan for v in blob["v"]],
+                index=pd.to_datetime(blob["t"], utc=True),
+                dtype=float,
+            ).sort_index()
+            for k, blob in raw.items()
+        }
+    return pickle.load(open(HERE / "data" / "series.pkl", "rb"))
+
+
+GRID = _load_grid()      # hourly eco2mix: nuclear_mw, demand_mw, exchange_mw
+SERIES = _load_series()  # rt, flow, dem, load, price (hourly or daily)
 START = pd.Timestamp(CFG["replay_start_utc"])
 H1 = pd.Timedelta(hours=1)
 

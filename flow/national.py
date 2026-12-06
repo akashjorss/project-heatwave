@@ -1,8 +1,14 @@
-import pickle, re
+import gzip, json, pickle, re
 from pathlib import Path
 import pandas as pd
 HERE=Path(__file__).resolve().parent
-D=pickle.load(open(HERE/'data'/'remit.pkl','rb'))
+_SNAP=HERE.parent/'data'/'snapshots'/'remit.json.gz'
+if _SNAP.exists():
+    with gzip.open(_SNAP,'rt',encoding='utf-8') as _fh:
+        _raw=json.load(_fh)
+    D={'fleet':[{'tranche':k,'puissance_installee':v} for k,v in _raw['fleet'].items()],'notices':_raw['notices']}
+else:
+    D=pickle.load(open(HERE/'data'/'remit.pkl','rb'))
 PLANTS={'BELLEVILLE':('belleville','CNPE Belleville'),'BLAYAIS':('blayais','CNPE Blayais'),'BUGEY':('bugey','CNPE Bugey'),
  'CATTENOM':('cattenom','CNPE Cattenom'),'CHINON':('chinon','CNPE Chinon B'),'CHOOZ':('chooz','CNPE Chooz B'),'CIVAUX':('civaux','CNPE Civaux'),
  'CRUAS':('cruas','CNPE Cruas'),'DAMPIERRE':('dampierre','CNPE Dampierre'),'FLAMANVILLE':('flamanville','CNPE Flamanville'),
