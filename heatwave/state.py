@@ -316,7 +316,7 @@ class StateStore:
             else:
                 rows = conn.execute(
                     "SELECT * FROM decision_events ORDER BY recorded_at_utc DESC, rowid DESC LIMIT ?",
-                    (max(1, min(1000, int(limit)))),
+                    (max(1, min(1000, int(limit))),),
                 ).fetchall()
         return [self._row_to_decision(r) for r in rows]
 

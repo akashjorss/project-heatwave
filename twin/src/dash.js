@@ -439,7 +439,7 @@ function renderSite(i) {
   const notices = Object.values(latest).filter((n) => !/annul/i.test(n.status || '') && Date.parse(n.end) > now && Date.parse(n.start) < now + 72 * 3600e3 && n.available_mw < 900).sort((x, y) => Date.parse(x.start) - Date.parse(y.start));
   const dt = (d) => new Date(d).toLocaleString('en-GB', { timeZone: 'Europe/Paris', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   box.innerHTML =
-    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct, rep.decision.power_pct % 1 ? 1 : 0)}%</em> of installed capacity, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
+    fold('s1', 'Recommendation', a ? esc(actWords(a.action)) : 'none yet', a ? `<p>${esc(a.rationale || '')}</p>${a.heating_margin_q90_c != null ? `<p>Heating margin in the 1 in 10 case: <em>${Number(a.heating_margin_q90_c).toFixed(2)} °C</em></p>` : ''}${rep && rep.summary && rep.summary.trim() !== (a.rationale || '').trim() ? `<p>${esc(rep.summary)}</p>` : ''}${rep && rep.decision ? `<p>Agent decision: <em>${fmt(rep.decision.power_pct, rep.decision.power_pct % 1 ? 1 : 0)}%</em> of installed capacity, ${(rep.counterfactuals_tested || []).length} simulation${(rep.counterfactuals_tested || []).length === 1 ? '' : 's'} run, checked by code.</p>` : ''}<p>Issued ${when(new Date(c.as_of_utc))}. <a data-open="audit">Open the agent log</a></p>` : '<p>The agents have not issued a cycle yet.</p>') +
     fold('s2', 'Regulation', 'heating at most 1.0 °C', '<p>The plant may heat the Loire by at most <em>1.0 °C</em> as a daily mean (1.5 °C when flow is under 100 m³/s and the upstream water is under 15 °C). Source: EDF open data, ASN decision 2015-DC-0498.</p><p>EDF lists no absolute temperature limit for this plant.</p>') +
     fold('s3', 'EDF notices', notices.length ? notices.length + ' in the next 72 h' : 'none in the next 72 h', notices.length ? '<ul>' + notices.map((n) => `<li><em>${esc(n.unit)}</em> at ${fmt(n.available_mw)} MW, ${dt(n.start)} to ${dt(n.end)}${n.cause ? ' (' + esc(n.cause) + ')' : ''}</li>`).join('') + '</ul>' : '<p>Both reactors are declared fully available.</p>') +
     (() => { const fr = flowReview(c); if (!fr) return ''; const sh = flowShift(fr), ev = fr.evidence || {}, hs = fr.hindsight || {}, co = fr.correction || {}, b3 = co.first_day_flow_q10_q50_q90_before_m3s, a3 = co.first_day_flow_q10_q50_q90_after_m3s;
@@ -656,7 +656,7 @@ function liveHtml() {
   else if (LIVE.state === 'failed') statusTxt += ` <span class="lv err" title="${esc(LIVE.detail)}">Failed: ${esc((LIVE.detail || '').slice(0, 64))}</span>`;
   if (LIVE.ingestMsg) statusTxt += ` <span class="lvsub">${esc(LIVE.ingestMsg)}</span>`;
   const runNowBtn = h.clickhouse_ok ? `<button id="orRunNow" class="sec" title="Run cycle for current UTC clock">Now</button>` : '';
-  return `<div class="orl-row">${statusTxt}</div><div class="orl-row">${tsChk}${llmChk}<button id="orRun" class="sec">Run live</button>${runNowBtn}${ingestBtn}</div>`;
+  return `${statusTxt}${tsChk}${llmChk}<button id="orRun" class="sec">Run live</button>${runNowBtn}${ingestBtn}`;
 }
 function attachRunStream(runId) {
   if (LIVE.es) { try { LIVE.es.close(); } catch (e) {} LIVE.es = null; }
@@ -827,7 +827,8 @@ function drawChart(i) {
     legend(f, [[T.measured, mLab], [T.forecast, f.w > 430 ? `Timestral${hLab}, 8 in 10 band` : `Timestral${hLab}`, [6, 4]], ...(rv ? [[T.simulated, f.w > 430 ? 'after review' : 'reviewed']] : [])]); return;
   }
   // plant: downstream temperature against the highest temperature the rule allows
-  const f = chartFrame(chart, i, 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
+  const cw = chart.getBoundingClientRect().width || 500;
+  const f = chartFrame(chart, i, cw < 430 ? 'Loire temp, °C' : 'Loire temperature downstream, °C', 16), arr = rp.river_temp_c, sl = fcyc && fcyc.saint_laurent, ser = sl && sl.river_temp_c, hs = sl && sl.heating_c, heat = tw().heating, what = tw().cur.what, c = f.c;
   const limPast = (t) => (arr[t] == null ? null : arr[t] - heat(t, 1) + 1.0), limFut = ser && hs ? ser.q50.map((v, j) => v - hs.q50[j] + 1.0) : null, cfc = what < 0.999 && ser && hs ? rampCurve(ser, hs, i, what) : null, cf = cfc && cfc.v;
   let [lo, hi] = rangeOf(arr, f.a, i);   if (ser) for (let j = 0; j < ser.t_idx.length; j++) { lo = Math.min(lo, ser.q10[j]); hi = Math.max(hi, ser.q90[j]); }
   const Y = yAxis(f, lo, hi, '°'); c.save(); c.beginPath(); c.rect(f.L, f.Tp - 3, f.w, f.h + 6); c.clip();
@@ -836,7 +837,7 @@ function drawChart(i) {
   const acyc = cycleAt(D.adv, i), srep = acyc && (acyc.plant_reports || []).find((r) => /laurent/i.test(r.plant_key || '')), cv = srep && srep.curves, agentDiff = cv && cv.decision && cv.baseline && cv.decision.power_mw.some((v, j) => Math.abs(v - cv.baseline.power_mw[j]) > 5);
   if (agentDiff) { c.strokeStyle = '#7fe0b0'; c.lineWidth = 2.2; c.setLineDash([8, 3, 2, 3]); pathOf(c, f.X, Y, cv.decision.t_idx, cv.decision.downstream_temp_q50_c); c.stroke(); c.setLineDash([]); }
   measured(f, Y, arr, i); c.restore(); nowLine(f, i);
-  { const m = 1 - heat(i, what); c.font = `600 12px ${FONT}`; c.textAlign = 'right'; c.fillStyle = m < 0 ? RISK.critical : m < 0.15 ? RISK.warning : T.ink; c.fillText(m >= 0 ? `now ${m.toFixed(2)} °C below the limit` : `now ${(-m).toFixed(2)} °C over the limit`, f.L + f.w, 9); }
+  { const m = 1 - heat(i, what), tight = f.w < 380; c.font = `600 11.5px ${FONT}`; c.textAlign = 'right'; c.fillStyle = m < 0 ? RISK.critical : m < 0.15 ? RISK.warning : T.ink; c.fillText(tight ? (m >= 0 ? `${m.toFixed(2)} °C margin` : `${(-m).toFixed(2)} °C over`) : (m >= 0 ? `now ${m.toFixed(2)} °C below the limit` : `now ${(-m).toFixed(2)} °C over the limit`), f.L + f.w, 9); }
   const wide = f.w > 470 && !cf; legend(f, [[T.measured, 'measured'], [T.forecast, wide ? 'forecast if nothing changes' : cf ? 'if nothing changes' : 'forecast', [6, 4]], ...(cf ? [[T.simulated, `plant to ${Math.round(what * 100)}%, reached in about ${cfc.hours} h`, [2, 4]]] : []), ...(agentDiff ? [['#7fe0b0', 'as the agent recommends', [8, 3, 2, 3]]] : [])]);
 }
 function drawPrice(i) {

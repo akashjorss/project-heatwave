@@ -96,7 +96,7 @@ class _NoStoreMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         response = await call_next(request)
         path = request.url.path
-        if path.startswith("/api/") or path.startswith("/data/"):
+        if path.startswith("/api/") or path.startswith("/data/") or path.startswith("/src/"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
@@ -783,8 +783,10 @@ def create_app(
     ingest = _IngestRunner(repo_root)
 
     # ------------------------------------------------------------------ routes
-    async def index(_request: Request) -> Response:
-        return RedirectResponse(url="/src/index.html", status_code=302)
+    async def index(request: Request) -> Response:
+        qs = request.url.query
+        url = f"/src/index.html?{qs}" if qs else "/src/index.html"
+        return RedirectResponse(url=url, status_code=302)
 
     async def get_data_file(request: Request) -> Response:
         name = request.path_params.get("name", "")

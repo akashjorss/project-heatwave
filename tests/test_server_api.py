@@ -57,10 +57,22 @@ class ServerApiTests(unittest.TestCase):
                 for forbidden in ("/tools/build_html.py", "/tools/sync_flow.py", "/data/secret.json", "/.env", "/README.md"):
                     self.assertEqual(client.get(forbidden).status_code, 404, f"{forbidden} should be blocked")
 
-                # Root redirects to /src/index.html
+                # Root redirects to /src/index.html preserving query string
                 redir = client.get("/", follow_redirects=False)
                 self.assertEqual(redir.status_code, 302)
                 self.assertEqual(redir.headers["location"], "/src/index.html")
+                redir_qs = client.get("/?view=twin&i=710", follow_redirects=False)
+                self.assertEqual(redir_qs.status_code, 302)
+                self.assertEqual(redir_qs.headers["location"], "/src/index.html?view=twin&i=710")
+
+                # GET /api/decisions without request_id must return HTTP 200 (1-tuple regression)
+                dec_all = client.get("/api/decisions")
+                self.assertEqual(dec_all.status_code, 200)
+                self.assertEqual(dec_all.json()["current"], {})
+                self.assertEqual(dec_all.json()["history"], [])
+
+                # agent_model reflects flow/config.yaml default (mistral-large-4)
+                self.assertEqual(hj["agent_model"], "mistral-large-4")
 
     def test_demand_load_endpoint_exposes_canonical_offset(self) -> None:
         with tempfile.TemporaryDirectory() as td:
